@@ -1,0 +1,505 @@
+"""
+LINE OA Event & Conversation State Machine Handler for YANDOW AI (ญาณดาว).
+
+Orchestrates:
+  - Follow / Welcome onboarding
+  - Rich Menu & Postback routing with Explicit Active Profile confirmation
+  - Pre-Deduction Safety Guardrails (0 credits deducted when blocked)
+  - 3-Astrology Engine + Gemini Model Tiering + 2-Layer Memory update
+  - 49 THB 1x Follow-up entitlement
+  - 199 THB Deep Report PDF generation
+  - Automatic Slip Image Verification via EasySlip Adapter + Order Snapshot
+"""
+
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import parse_qs
+
+from sqlalchemy.orm import Session
+
+from yandow.ai import GeminiService, update_profile_memory
+from yandow.db.repository import (
+    DomainError,
+    InsufficientCreditsError,
+    NoActiveReceivingAccountError,
+    consume_followup_entitlement,
+    create_consultation,
+    deduct_credits,
+    get_active_profile,
+    get_effective_credit_status,
+    get_or_create_user,
+    get_recent_profile_messages,
+    list_profiles,
+    log_chat_turn,
+    save_report_record,
+    switch_active_profile,
+)
+from yandow.engine import build_full_reading_context
+from yandow.line_bot.client import LineMessagingClient
+from yandow.line_bot.flex_messages import (
+    build_deep_report_ready_flex,
+    build_promptpay_qr_flex,
+    build_service_confirm_flex,
+    build_topup_packages_flex,
+    build_welcome_flex,
+    quick_reply_postback,
+    text_message,
+)
+from yandow.payment import (
+    SlipVerifier,
+    create_topup_order,
+    get_service_cost,
+    process_slip_submission,
+    save_promptpay_qr_png,
+)
+from yandow.renderer import export_deep_report_pdf
+
+
+def _reset_state(user) -> None:
+    user.conversation_state = "idle"
+    user.pending_service_type = None
+    user.pending_consultation_id = None
+
+
+def _ensure_profile_or_prompt(session: Session, user_id: str, liff_url: str):
+    profile = get_active_profile(session, user_id)
+    if profile is None:
+        return None, [build_welcome_flex(liff_url)]
+    return profile, None
+
+
+def handle_line_event(
+    session: Session,
+    event: dict[str, Any],
+    ai_service: GeminiService,
+    slip_verifier: SlipVerifier,
+    line_client: Optional[LineMessagingClient],
+    public_base_url: str,
+    assets_dir: Path,
+) -> list[dict[str, Any]]:
+    """
+    Process a single LINE webhook event and return the list of LINE reply messages.
+    (Also dispatches via `line_client.reply_messages` when a replyToken & client are present.)
+    """
+    event_type = event.get("type")
+    source = event.get("source") or {}
+    line_user_id = source.get("userId")
+    reply_token = event.get("replyToken")
+
+    if not line_user_id:
+        return []
+
+    base_url = public_base_url.rstrip("/")
+    liff_url = f"{base_url}/liff"
+    user = get_or_create_user(session, line_user_id)
+    replies: list[dict[str, Any]] = []
+
+    if event_type == "follow":
+        replies = [build_welcome_flex(liff_url)]
+
+    elif event_type == "postback":
+        data_str = (event.get("postback") or {}).get("data", "")
+        params = {k: v[0] for k, v in parse_qs(data_str).items()}
+        action = params.get("action", "")
+        replies = _handle_postback(
+            session=session,
+            user=user,
+            action=action,
+            params=params,
+            ai_service=ai_service,
+            base_url=base_url,
+            liff_url=liff_url,
+            assets_dir=assets_dir,
+        )
+
+    elif event_type == "message":
+        msg = event.get("message") or {}
+        msg_type = msg.get("type")
+
+        if msg_type == "image":
+            # Treat image upload as a potential PromptPay bank slip!
+            msg_id = msg.get("id")
+            if line_client is None or not msg_id:
+                replies = [text_message("ไม่สามารถดาวน์โหลดภาพสลิปได้ชั่วคราว กรุณาลองอัปโหลดผ่านหน้าเติมเครดิตครับ")]
+            else:
+                try:
+                    img_bytes = line_client.get_message_content(msg_id)
+                except Exception:
+                    replies = [text_message("ไม่สามารถดาวน์โหลดภาพสลิปจาก LINE ได้ กรุณาส่งใหม่อีกครั้งครับ")]
+                else:
+                    outcome = process_slip_submission(
+                        session=session,
+                        user_id=user.id,
+                        slip_verifier=slip_verifier,
+                        image_bytes=img_bytes,
+                    )
+                    replies = [text_message(outcome.message_th)]
+
+        elif msg_type == "text":
+            raw_text = (msg.get("text") or "").strip()
+            replies = _handle_text_message(
+                session=session,
+                user=user,
+                text=raw_text,
+                ai_service=ai_service,
+                base_url=base_url,
+                liff_url=liff_url,
+                assets_dir=assets_dir,
+            )
+
+    if replies and reply_token and line_client is not None:
+        line_client.reply_messages(reply_token, replies)
+
+    return replies
+
+
+def _handle_postback(
+    session: Session,
+    user,
+    action: str,
+    params: dict[str, str],
+    ai_service: GeminiService,
+    base_url: str,
+    liff_url: str,
+    assets_dir: Path,
+) -> list[dict[str, Any]]:
+    credit_status = get_effective_credit_status(session, user.id)
+    bal = credit_status["credit_balance"]
+
+    if action == "menu_topup":
+        _reset_state(user)
+        exp_label = (
+            f"เหลืออายุ {credit_status['days_until_expiry']} วัน"
+            if bal > 0 and credit_status["credit_expires_at"]
+            else "เครดิตมีอายุ 12 เดือน"
+        )
+        return [build_topup_packages_flex(bal, exp_label, liff_url)]
+
+    if action == "select_topup":
+        _reset_state(user)
+        pkg_code = params.get("package", "popular_99")
+        try:
+            order = create_topup_order(session, user.id, pkg_code)
+        except NoActiveReceivingAccountError as exc:
+            return [text_message(str(exc))]
+        except ValueError:
+            return [text_message("ไม่พบแพ็กเกจเครดิตที่เลือกครับ")]
+
+        qr_rel = f"qr/{order.id}.png"
+        save_promptpay_qr_png(order.promptpay_payload, assets_dir / qr_rel)
+        qr_url = f"{base_url}/assets/{qr_rel}"
+        snap = order.receiver_snapshot_json
+        return [
+            build_promptpay_qr_flex(
+                amount_thb=order.amount_thb,
+                credits_to_grant=order.credits_to_grant,
+                receiver_name_th=snap["account_name_th"],
+                bank_code=snap["bank_code"],
+                qr_image_url=qr_url,
+            )
+        ]
+
+    if action == "switch_profile":
+        pid = params.get("profile_id", "")
+        try:
+            p = switch_active_profile(session, user.id, pid)
+            _reset_state(user)
+            return [text_message(f"สลับเจ้าของดวงเป็น 📌 **{p.label}** เรียบร้อยแล้วครับ สามารถเลือกเมนูถามคำถามได้เลยครับ")]
+        except DomainError as exc:
+            return [text_message(str(exc))]
+
+    # All reading actions require an active profile
+    profile, onboarding = _ensure_profile_or_prompt(session, user.id, liff_url)
+    if onboarding is not None:
+        return onboarding
+
+    if action == "menu_ask":
+        _reset_state(user)
+        return [build_service_confirm_flex(profile.label, bal, "qa", liff_url)]
+
+    if action == "menu_dream_goodday":
+        _reset_state(user)
+        return [build_service_confirm_flex(profile.label, bal, "dream_goodday", liff_url)]
+
+    if action == "menu_report":
+        _reset_state(user)
+        return [build_service_confirm_flex(profile.label, bal, "report_199", liff_url)]
+
+    if action == "start_service":
+        svc = params.get("service", "quick_29")
+        cost = get_service_cost(svc)
+        if bal < cost:
+            return [
+                text_message(
+                    f"เครดิตคงเหลือ ({bal} เครดิต) ไม่เพียงพอสำหรับบริการนี้ ({cost} เครดิต) ครับ กรุณาเติมเครดิตก่อนนะครับ"
+                ),
+                build_topup_packages_flex(bal, "เติมง่ายผ่าน PromptPay QR", liff_url),
+            ]
+        user.conversation_state = "awaiting_question"
+        user.pending_service_type = svc
+        user.pending_consultation_id = None
+
+        prompt_hint = {
+            "quick_29": f"เชิญพิมพ์คำถามสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (หัก 29 เครดิตเมื่อตอบสำเร็จ)",
+            "deep_49": f"เชิญพิมพ์คำถามเจาะลึก 3 ศาสตร์สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (หัก 49 เครดิต + ถามต่อยอดฟรี 1 ครั้ง)",
+            "dream_29": f"เชิญเล่าเรื่องราวความฝันสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (หัก 29 เครดิต • วิเคราะห์เชื่อมพื้นดวง ไม่ใบ้หวย)",
+            "good_day_29": f"เชิญพิมพ์กิจกรรมที่ต้องการเช็กวันดีในช่วง 14 วันข้างหน้า สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (เช่น คุยงาน เริ่มโปรเจกต์ • หัก 29 เครดิต)",
+        }.get(svc, f"เชิญพิมพ์คำถามสำหรับดวงของ 📌 {profile.label} ได้เลยครับ")
+
+        return [
+            text_message(
+                prompt_hint,
+                quick_reply_items=[
+                    quick_reply_postback("ยกเลิก", "action=cancel", "ยกเลิก")
+                ],
+            )
+        ]
+
+    if action == "start_followup":
+        cid = params.get("consultation_id", "")
+        user.conversation_state = "awaiting_followup"
+        user.pending_service_type = "deep_49_followup"
+        user.pending_consultation_id = cid
+        return [
+            text_message(
+                f"เชิญพิมพ์คำถามต่อยอดในประเด็นเดิมสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ฟรี — ใช้สิทธิ์ต่อยอดของโหมด 49฿)",
+                quick_reply_items=[
+                    quick_reply_postback("ยกเลิก", "action=cancel", "ยกเลิก")
+                ],
+            )
+        ]
+
+    if action == "confirm_report_199":
+        _reset_state(user)
+        return _execute_deep_report_199(
+            session=session,
+            user=user,
+            profile=profile,
+            ai_service=ai_service,
+            base_url=base_url,
+            liff_url=liff_url,
+            assets_dir=assets_dir,
+        )
+
+    if action == "cancel":
+        _reset_state(user)
+        return [text_message("ยกเลิกคำสั่งเรียบร้อยแล้วครับ หากต้องการปรึกษาเมื่อไรเลือกจากเมนูด้านล่างได้เลยครับ")]
+
+    return [text_message("สามารถเลือกบริการที่ต้องการจากเมนูด้านล่างได้เลยครับ")]
+
+
+def _handle_text_message(
+    session: Session,
+    user,
+    text: str,
+    ai_service: GeminiService,
+    base_url: str,
+    liff_url: str,
+    assets_dir: Path,
+) -> list[dict[str, Any]]:
+    # 1. Explicit cancel command
+    if text in ("ยกเลิก", "cancel"):
+        _reset_state(user)
+        return [text_message("ยกเลิกเรียบร้อยแล้วครับ")]
+
+    # 2. If user is currently awaiting a question or follow-up
+    if user.conversation_state in ("awaiting_question", "awaiting_followup"):
+        profile, onboarding = _ensure_profile_or_prompt(session, user.id, liff_url)
+        if onboarding is not None:
+            _reset_state(user)
+            return onboarding
+
+        svc = user.pending_service_type or "quick_29"
+        is_followup = user.conversation_state == "awaiting_followup"
+        pending_cid = user.pending_consultation_id
+
+        full_ctx = build_full_reading_context(
+            profile.natal_chart_json,
+            include_good_days=(svc == "good_day_29"),
+        )
+        recent_msgs = get_recent_profile_messages(session, profile.id, limit=6)
+
+        # Call AI pipeline (Guardrails run BEFORE any credit deduction!)
+        ai_res = ai_service.generate_reading(
+            full_context=full_ctx,
+            service_type=svc,
+            user_question=text,
+            client_context_summary=profile.context_summary,
+            recent_messages=recent_msgs,
+        )
+
+        if ai_res.guardrail_blocked or not ai_res.should_deduct_credit:
+            _reset_state(user)
+            return [text_message(ai_res.text)]
+
+        # Deduct credits or consume follow-up entitlement atomically
+        try:
+            if is_followup:
+                if not pending_cid:
+                    raise DomainError("ไม่พบสิทธิ์ถามต่อยอดครับ")
+                consultation = consume_followup_entitlement(session, user.id, pending_cid)
+            else:
+                cost = get_service_cost(svc)
+                deduct_credits(
+                    session,
+                    user.id,
+                    cost,
+                    reason=svc,
+                    note=f"บริการ {svc} สำหรับดวง {profile.label}",
+                )
+                consultation = create_consultation(
+                    session, user.id, profile.id, svc, credits_charged=cost
+                )
+        except (InsufficientCreditsError, DomainError) as exc:
+            _reset_state(user)
+            return [text_message(str(exc))]
+
+        # Log full turn (Layer A) + Update Rolling Summary (Layer B)
+        log_chat_turn(
+            session=session,
+            user_id=user.id,
+            profile_id=profile.id,
+            consultation_id=consultation.id,
+            user_text=text,
+            assistant_text=ai_res.text,
+            model_used=ai_res.model_used,
+            tokens_in=ai_res.tokens_in,
+            tokens_out=ai_res.tokens_out,
+        )
+        profile.context_summary = update_profile_memory(
+            ai_service=ai_service,
+            profile_label=profile.label,
+            existing_summary=profile.context_summary,
+            latest_user_question=text,
+            latest_assistant_answer=ai_res.text,
+        )
+        _reset_state(user)
+
+        qr_items = None
+        if svc == "deep_49" and consultation.followups_remaining > 0:
+            qr_items = [
+                quick_reply_postback(
+                    "💬 ถามต่อยอดฟรี (1 ครั้ง)",
+                    f"action=start_followup&consultation_id={consultation.id}",
+                    "ขอใช้สิทธิ์ถามต่อยอดฟรีครับ",
+                )
+            ]
+        return [text_message(ai_res.text, quick_reply_items=qr_items)]
+
+    # 3. Idle keyword routing (supports Rich Menu text triggers seamlessly)
+    keyword_map = {
+        "ถามคำถาม": "menu_ask",
+        "ดูดวง": "menu_ask",
+        "ทำนายฝัน": "menu_dream_goodday",
+        "เช็กวันดี": "menu_dream_goodday",
+        "รายงานเจาะลึก": "menu_report",
+        "รายงาน 199": "menu_report",
+        "เติมเครดิต": "menu_topup",
+        "เช็กยอด": "menu_topup",
+    }
+    for kw, act in keyword_map.items():
+        if kw in text:
+            return _handle_postback(
+                session=session,
+                user=user,
+                action=act,
+                params={},
+                ai_service=ai_service,
+                base_url=base_url,
+                liff_url=liff_url,
+                assets_dir=assets_dir,
+            )
+
+    if "สลับดวง" in text:
+        profs = list_profiles(session, user.id)
+        if not profs:
+            return [build_welcome_flex(liff_url)]
+        items = [
+            quick_reply_postback(
+                f"📌 {p.label}"[:20],
+                f"action=switch_profile&profile_id={p.id}",
+                f"สลับเป็นดวง {p.label}",
+            )
+            for p in profs
+        ]
+        return [text_message("เลือกเจ้าของดวงที่ต้องการปรึกษาด้านล่างได้เลยครับ", quick_reply_items=items)]
+
+    # Default polite guide when user chats freely in idle state
+    profile = get_active_profile(session, user.id)
+    if profile is None:
+        return [build_welcome_flex(liff_url)]
+    bal = get_effective_credit_status(session, user.id)["credit_balance"]
+    return [build_service_confirm_flex(profile.label, bal, "qa", liff_url)]
+
+
+def _execute_deep_report_199(
+    session: Session,
+    user,
+    profile,
+    ai_service: GeminiService,
+    base_url: str,
+    liff_url: str,
+    assets_dir: Path,
+) -> list[dict[str, Any]]:
+    cost = get_service_cost("report_199")
+    bal = get_effective_credit_status(session, user.id)["credit_balance"]
+    if bal < cost:
+        return [
+            text_message(f"เครดิตคงเหลือ ({bal} เครดิต) ไม่เพียงพอสำหรับรายงานเจาะลึก ({cost} เครดิต) ครับ"),
+            build_topup_packages_flex(bal, "แพ็กเกจ 199฿ รับ 215 เครดิต", liff_url),
+        ]
+
+    full_ctx = build_full_reading_context(profile.natal_chart_json)
+    ai_res = ai_service.generate_reading(
+        full_context=full_ctx,
+        service_type="report_199",
+        client_context_summary=profile.context_summary,
+    )
+    if not ai_res.parsed_json:
+        return [text_message("เกิดข้อขัดข้องระหว่างจัดทำรายงาน ระบบยังไม่ได้หักเครดิต กรุณาลองใหม่อีกครั้งครับ")]
+
+    deduct_credits(
+        session,
+        user.id,
+        cost,
+        reason="report_199",
+        note=f"รายงานเจาะลึก 3 ศาสตร์สำหรับ {profile.label}",
+    )
+    consultation = create_consultation(session, user.id, profile.id, "report_199", cost)
+
+    pdf_rel = f"reports/{consultation.id}.pdf"
+    export_deep_report_pdf(full_ctx, ai_res.parsed_json, assets_dir / pdf_rel)
+    pdf_url = f"{base_url}/assets/{pdf_rel}"
+
+    target_year_be = datetime.date.today().year + 543
+    save_report_record(
+        session=session,
+        user_id=user.id,
+        profile_id=profile.id,
+        consultation_id=consultation.id,
+        target_year_be=target_year_be,
+        pdf_storage_path=pdf_rel,
+        report_json=ai_res.parsed_json,
+    )
+    log_chat_turn(
+        session=session,
+        user_id=user.id,
+        profile_id=profile.id,
+        consultation_id=consultation.id,
+        user_text="ขอรับรายงานเจาะลึกพื้นดวงและดวงจรรายปี (199 เครดิต)",
+        assistant_text=ai_res.text,
+        model_used=ai_res.model_used,
+        tokens_in=ai_res.tokens_in,
+        tokens_out=ai_res.tokens_out,
+    )
+
+    return [
+        build_deep_report_ready_flex(
+            profile_label=profile.label,
+            teaser_text=ai_res.text,
+            pdf_url=pdf_url,
+        )
+    ]

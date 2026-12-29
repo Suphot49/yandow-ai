@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Admin Back-end — ญาณดาว (YANDOW AI)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Leelawadee UI', 'Sarabun', 'Tahoma', sans-serif;
+    background: #F1F5F9;
+    color: #0F172A;
+    padding-bottom: 48px;
+  }
+  .header {
+    background: #0F172A;
+    color: #fff;
+    padding: 16px 24px;
+    border-bottom: 3px solid #C8A24A;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .brand { font-size: 20px; font-weight: 700; color: #F5E1A4; }
+  .auth-bar { display: flex; gap: 8px; align-items: center; }
+  .auth-bar input { padding: 7px 10px; border-radius: 8px; border: 1px solid #475569; background: #1E293B; color: #fff; font-size: 13px; }
+  .wrap { max-width: 980px; margin: 20px auto; padding: 0 16px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .kpi { background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 14px 16px; }
+  .kpi-label { font-size: 12px; color: #64748B; }
+  .kpi-val { font-size: 22px; font-weight: 700; color: #0F172A; margin-top: 4px; }
+  .card { background: #fff; border: 1px solid #E2E8F0; border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h2 { font-size: 16.5px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #F1F5F9; }
+  .acc-item {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    border: 1.5px solid #E2E8F0; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+  }
+  .acc-item.active { border-color: #059669; background: #ECFDF5; }
+  .pill-active { background: #059669; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; margin-left: 8px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 3px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid #CBD5E1; border-radius: 8px; font-family: inherit; font-size: 13.5px; }
+  .btn {
+    padding: 9px 16px; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; font-family: inherit; font-size: 13px;
+  }
+  .btn-navy { background: #0F172A; color: #F5E1A4; }
+  .btn-green { background: #059669; color: #fff; }
+  .btn-gold { background: #C8A24A; color: #0F172A; }
+  .review-item {
+    border: 1px solid #FDE68A; background: #FFFBEB; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <div class="brand">✦ ญาณดาว (YANDOW AI) — Admin Back-end</div>
+    <div style="font-size:12px; color:#94A3B8;">จัดการบัญชีรับโอนพร้อมเพย์ • ตรวจสลิปค้าง • ภาพรวมรายได้</div>
+  </div>
+  <div class="auth-bar">
+    <input id="adminKeyInput" type="password" placeholder="Admin API Key" value="dev-admin-key" />
+    <button class="btn btn-gold" onclick="refreshAll()">เชื่อมต่อ / รีเฟรช</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <!-- KPIs -->
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-label">ยอดเติมเงินสำเร็จรวม</div><div class="kpi-val" id="kRevenue">-</div></div>
+    <div class="kpi"><div class="kpi-label">ออเดอร์สำเร็จ</div><div class="kpi-val" id="kOrders">-</div></div>
+    <div class="kpi"><div class="kpi-label">คิวรอตรวจสอบ (Manual Review)</div><div class="kpi-val" id="kReview" style="color:#D97706;">-</div></div>
+    <div class="kpi"><div class="kpi-label">จำนวนผู้ใช้ทั้งหมด</div><div class="kpi-val" id="kUsers">-</div></div>
+    <div class="kpi"><div class="kpi-label">AI Tokens (In / Out)</div><div class="kpi-val" id="kTokens" style="font-size:15px;">-</div></div>
+  </div>
+
+  <!-- Dynamic Receiving Accounts Manager -->
+  <div class="card">
+    <h2>🏦 จัดการบัญชีรับโอนพร้อมเพย์ (สลับบัญชีได้ทันทีโดยไม่ต้อง Deploy ใหม่)</h2>
+    <div id="accountsList" style="font-size:13px; color:#64748B; margin-bottom:16px;">กดปุ่มเชื่อมต่อด้านบนเพื่อโหลดข้อมูล</div>
+
+    <h3 style="font-size:14px; margin-bottom:10px; color:#334155;">➕ เพิ่มบัญชีรับโอนใหม่</h3>
+    <form id="addAccForm">
+      <div class="grid2">
+        <div><label>ชื่อเรียกบัญชี</label><input id="aLabel" required placeholder="เช่น บัญชีหลัก กสิกร" /></div>
+        <div><label>PromptPay ID (เบอร์มือถือ 10 หลัก / นิติบุคคล 13 หลัก)</label><input id="aPromptpay" required placeholder="0812345678" /></div>
+        <div><label>รหัสธนาคาร</label><input id="aBank" required placeholder="KBANK / SCB / KTB" /></div>
+        <div><label>ชื่อบัญชี (ภาษาไทยตามสลิป)</label><input id="aNameTh" required placeholder="นาย สมชาย ญาณดาว" /></div>
+        <div><label>ชื่อบัญชี (ภาษาอังกฤษ ถ้ามี)</label><input id="aNameEn" placeholder="MR SOMCHAI YANDOW" /></div>
+        <div><label>เลขบัญชีแบบย่อบนสลิป (ถ้ามี)</label><input id="aMasked" placeholder="xxx-x-x5678-x" /></div>
+      </div>
+      <div style="margin-top:12px; display:flex; align-items:center; gap:12px;">
+        <label style="display:flex; align-items:center; gap:6px; margin:0; cursor:pointer;">
+          <input id="aActivate" type="checkbox" checked style="width:auto;" /> ตั้งเป็นบัญชีรับโอนหลักทันที
+        </label>
+        <button type="submit" class="btn btn-navy">บันทึกบัญชีรับโอน</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Manual Review Queue -->
+  <div class="card">
+    <h2>🔎 รายการสลิปรอตรวจสอบ (ยอดไม่ตรงแพ็กเกจ / โอนเกิน 24 ชม.)</h2>
+    <div id="reviewList" style="font-size:13px; color:#64748B;">ไม่มีรายการค้างตรวจสอบ</div>
+  </div>
+</div>
+
+<script>
+  function getAdminKey() {
+    return document.getElementById('adminKeyInput').value.trim();
+  }
+
+  async function adminFetch(url, opts = {}) {
+    const headers = Object.assign({ 'X-Admin-Key': getAdminKey() }, opts.headers || {});
+    const res = await fetch(url, Object.assign({}, opts, { headers }));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'Unauthorized / API Error');
+    return data;
+  }
+
+  async function refreshAll() {
+    try {
+      const [ov, accs, revs] = await Promise.all([
+        adminFetch('/api/admin/overview'),
+        adminFetch('/api/admin/receiving-accounts'),
+        adminFetch('/api/admin/orders/manual-review'),
+      ]);
+
+      document.getElementById('kRevenue').textContent = `${ov.paid_revenue_thb.toLocaleString('th-TH')} ฿`;
+      document.getElementById('kOrders').textContent = ov.paid_orders_count;
+      document.getElementById('kReview').textContent = ov.manual_review_count;
+      document.getElementById('kUsers').textContent = ov.total_users;
+      document.getElementById('kTokens').textContent = `${ov.ai_tokens_in.toLocaleString()} / ${ov.ai_tokens_out.toLocaleString()}`;
+
+      const accEl = document.getElementById('accountsList');
+      accEl.innerHTML = accs.accounts.length
+        ? accs.accounts.map(a => `
+            <div class="acc-item ${a.is_active ? 'active' : ''}">
+              <div>
+                <strong>${a.label}</strong> (${a.bank_code})
+                ${a.is_active ? '<span class="pill-active">กำลังรับโอนอยู่</span>' : ''}
+                <div style="font-size:12.5px; color:#475569; margin-top:3px;">
+                  PromptPay: <strong>${a.promptpay_id}</strong> • ชื่อบัญชี: ${a.account_name_th}
+                  ${a.account_no_masked ? ` • เลขบัญชี: ${a.account_no_masked}` : ''}
+                </div>
+              </div>
+              ${!a.is_active ? `<button class="btn btn-green" onclick="activateAccount('${a.id}')">สลับใช้บัญชีนี้ทันที</button>` : ''}
+            </div>
+          `).join('')
+        : 'ยังไม่มีบัญชีรับโอน กรุณาเพิ่มบัญชีแรกด้านล่างครับ';
+
+      const revEl = document.getElementById('reviewList');
+      revEl.innerHTML = revs.orders.length
+        ? revs.orders.map(o => `
+            <div class="review-item">
+              <div>
+                <strong>ออเดอร์ ${o.order_id.slice(0, 8)}</strong> • แพ็ก ${o.package_code} (${o.amount_thb}฿ → ${o.credits_to_grant} เครดิต)
+                <div style="font-size:12.5px; color:#92400E; margin-top:3px;">เหตุผล: ${o.review_reason || '-'}</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input id="cr_${o.order_id}" type="number" value="${o.credits_to_grant}" style="width:90px;" />
+                <button class="btn btn-green" onclick="approveOrder('${o.order_id}')">อนุมัติเติมเครดิต</button>
+              </div>
+            </div>
+          `).join('')
+        : 'ไม่มีรายการค้างตรวจสอบ ✅';
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function activateAccount(id) {
+    await adminFetch(`/api/admin/receiving-accounts/${id}/activate`, { method: 'POST' });
+    await refreshAll();
+  }
+
+  async function approveOrder(orderId) {
+    const cr = parseInt(document.getElementById('cr_' + orderId).value, 10);
+    await adminFetch(`/api/admin/orders/${orderId}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credits_override: cr, admin_note: 'อนุมัติจากหน้า Admin Back-end' }),
+    });
+    await refreshAll();
+  }
+
+  document.getElementById('addAccForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await adminFetch('/api/admin/receiving-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: document.getElementById('aLabel').value,
+          promptpay_id: document.getElementById('aPromptpay').value,
+          bank_code: document.getElementById('aBank').value,
+          account_name_th: document.getElementById('aNameTh').value,
+          account_name_en: document.getElementById('aNameEn').value || null,
+          account_no_masked: document.getElementById('aMasked').value || null,
+          activate: document.getElementById('aActivate').checked,
+        }),
+      });
+      e.target.reset();
+      await refreshAll();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  refreshAll();
+</script>
+</body>
+</html>

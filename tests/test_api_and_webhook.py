@@ -1,0 +1,267 @@
+"""
+End-to-End Integration Tests for Step 5:
+  - FastAPI App (/health, /liff, /admin, /assets/*)
+  - Admin Back-end Auth + Live Receiving Account Switch + Overview
+  - LINE LIFF Profile Creation (with Free Hook Card PNG) + Top-up + Slip Upload + History + PDPA
+  - LINE OA Webhook HMAC-SHA256 Signature + Guardrail (0 deduction) + 49฿ Deep Q&A + Free Follow-up + 199฿ PDF Report
+"""
+
+import base64
+import datetime
+import hashlib
+import hmac
+import json
+from typing import Optional
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.test_renderer import SAMPLE_REPORT_CONTENT
+from yandow.ai import GeminiService
+from yandow.api.app import create_app
+from yandow.payment import SlipVerificationResult, SlipVerifier, VerifiedSlipData
+
+LINE_SECRET = "test_line_channel_secret_123"
+ADMIN_KEY = "test_admin_secret_456"
+
+
+class MockEasySlip(SlipVerifier):
+    def __init__(self) -> None:
+        self.counter = 0
+        self.next_amount = 199.0
+        self.next_receiver = "บจก. ญาณดาว เอไอ"
+
+    def verify(
+        self,
+        image_bytes: Optional[bytes] = None,
+        qr_payload: Optional[str] = None,
+        filename: str = "slip.jpg",
+    ) -> SlipVerificationResult:
+        self.counter += 1
+        return SlipVerificationResult(
+            ok=True,
+            data=VerifiedSlipData(
+                trans_ref=f"EASYSLIP_TEST_REF_{self.counter}",
+                amount_thb=self.next_amount,
+                trans_date=datetime.datetime.now(datetime.timezone.utc),
+                receiver_name_th=self.next_receiver,
+                receiver_account_masked="xxx-x-x9999-x",
+            ),
+        )
+
+
+def _sign_line_body(body_bytes: bytes, secret: str = LINE_SECRET) -> str:
+    digest = hmac.new(secret.encode("utf-8"), body_bytes, hashlib.sha256).digest()
+    return base64.b64encode(digest).decode("utf-8")
+
+
+@pytest.fixture()
+def e2e_env(tmp_path):
+    def fake_gemini(model_name: str, sys_inst: str, user_prompt: str, expect_json: bool):
+        if expect_json:
+            return json.dumps(SAMPLE_REPORT_CONTENT, ensure_ascii=False), 800, 500
+        if "สรุปแฟ้มบริบทลูกค้าภายใน" in sys_inst:
+            return "- [2026-12-28] ปรึกษาเรื่องทิศทางอาชีพและการเติบโตในปีหน้า", 120, 35
+        return "จากผังดวง 3 ศาสตร์ ช่วงนี้เป็นจังหวะดีในการวางรากฐานงานและรับแรงสนับสนุนจากผู้ใหญ่ครับ", 450, 150
+
+    slip_mock = MockEasySlip()
+    app = create_app(
+        database_url=f"sqlite:///{tmp_path / 'e2e.sqlite'}",
+        ai_service=GeminiService(custom_caller=fake_gemini),
+        slip_verifier=slip_mock,
+        line_client=None,
+        assets_dir=tmp_path / "assets",
+        public_base_url="http://testserver",
+        admin_api_key=ADMIN_KEY,
+        line_channel_secret=LINE_SECRET,
+        liff_id="123456-testliff",
+    )
+    client = TestClient(app)
+    yield client, slip_mock
+    app.state.db_engine.dispose()
+
+
+def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
+    client, slip_mock = e2e_env
+    admin_hdr = {"X-Admin-Key": ADMIN_KEY}
+    liff_hdr = {"X-Line-User-Id": "U_E2E_USER_01"}
+
+    # 1. Health & Static Web Pages
+    assert client.get("/health").status_code == 200
+    assert client.get("/liff").status_code == 200
+    assert client.get("/admin").status_code == 200
+
+    # 2. Admin Auth Protection + Live Receiving Account Switch
+    assert client.get("/api/admin/overview").status_code == 401
+    r_a = client.post(
+        "/api/admin/receiving-accounts",
+        headers=admin_hdr,
+        json={
+            "label": "บัญชีส่วนตัว A",
+            "promptpay_id": "0812345678",
+            "bank_code": "KBANK",
+            "account_name_th": "นาย สมชาย ญาณดาว",
+            "activate": True,
+        },
+    )
+    assert r_a.status_code == 200
+
+    r_b = client.post(
+        "/api/admin/receiving-accounts",
+        headers=admin_hdr,
+        json={
+            "label": "บัญชีบริษัท B",
+            "promptpay_id": "0105569001234",
+            "bank_code": "SCB",
+            "account_name_th": "บจก. ญาณดาว เอไอ",
+            "account_no_masked": "xxx-x-x9999-x",
+            "activate": False,
+        },
+    )
+    acc_b_id = r_b.json()["id"]
+    # Switch live to Account B!
+    r_sw = client.post(f"/api/admin/receiving-accounts/{acc_b_id}/activate", headers=admin_hdr)
+    assert r_sw.status_code == 200
+    assert r_sw.json()["is_active"] is True
+
+    # 3. LIFF Config + Create Primary Profile (Auto-generates Free Hook Card PNG!)
+    cfg = client.get("/api/liff/config").json()
+    assert len(cfg["provinces"]) == 77
+    assert len(cfg["packages"]) == 4
+
+    r_prof = client.post(
+        "/api/liff/profiles",
+        headers=liff_hdr,
+        json={
+            "label": "ดวงของฉัน",
+            "birth_date": "2004-05-15",
+            "birth_time": "14:03",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "พระนครศรีอยุธยา",
+            "pdpa_consent": True,
+        },
+    )
+    assert r_prof.status_code == 200
+    prof_data = r_prof.json()
+    profile_id = prof_data["profile_id"]
+    assert prof_data["claimed_free_hook"] is True
+    assert prof_data["free_card_url"] is not None
+
+    # Verify Free Hook Card PNG is served cleanly via /assets/cards/...
+    card_path = prof_data["free_card_url"].replace("http://testserver", "")
+    r_card = client.get(card_path)
+    assert r_card.status_code == 200
+    assert r_card.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # 4. LIFF Top-up Order (Uses Active Account B!) + Upload Slip via EasySlip
+    r_ord = client.post(
+        "/api/liff/topup/orders",
+        headers=liff_hdr,
+        json={"package_code": "deep_199"},
+    )
+    assert r_ord.status_code == 200
+    ord_data = r_ord.json()
+    assert ord_data["receiver_name_th"] == "บจก. ญาณดาว เอไอ"
+    qr_path = ord_data["qr_image_url"].replace("http://testserver", "")
+    assert client.get(qr_path).status_code == 200
+
+    slip_mock.next_amount = 199.0
+    slip_mock.next_receiver = "บจก. ญาณดาว เอไอ"
+    r_slip = client.post(
+        f"/api/liff/topup/orders/{ord_data['order_id']}/slip",
+        headers=liff_hdr,
+        files={"file": ("slip.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+    )
+    assert r_slip.status_code == 200
+    assert r_slip.json()["success"] is True
+    assert r_slip.json()["new_balance"] == 215
+
+    # 5. LINE Webhook Signature Verification
+    def post_line_events(events: list[dict]):
+        raw = json.dumps({"events": events}).encode("utf-8")
+        sig = _sign_line_body(raw)
+        return client.post(
+            "/webhook/line",
+            content=raw,
+            headers={"Content-Type": "application/json", "X-Line-Signature": sig},
+        )
+
+    # Bad signature must fail with 401
+    bad_resp = client.post(
+        "/webhook/line",
+        content=b'{"events":[]}',
+        headers={"Content-Type": "application/json", "X-Line-Signature": "bad_sig"},
+    )
+    assert bad_resp.status_code == 401
+
+    # 6. LINE Webhook: Start 49฿ Deep Q&A -> Send Blocked Lottery Question -> 0 credits deducted!
+    r1 = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=start_service&service=deep_49"}}
+    ])
+    assert r1.status_code == 200
+
+    r_blocked = post_line_events([
+        {"type": "message", "source": {"userId": "U_E2E_USER_01"}, "message": {"type": "text", "text": "ช่วยใบ้หวยงวดนี้หน่อยครับ"}}
+    ])
+    assert r_blocked.status_code == 200
+    assert "ไม่สามารถใบ้หวย" in r_blocked.json()["replies"][0][0]["text"]
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 215
+
+    # 7. LINE Webhook: Start 49฿ Deep Q&A -> Valid Question -> Deducts 49 (bal=166) + Grants Follow-up Quick Reply!
+    post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=start_service&service=deep_49"}}
+    ])
+    r_deep = post_line_events([
+        {"type": "message", "source": {"userId": "U_E2E_USER_01"}, "message": {"type": "text", "text": "ปีหน้าเรื่องการงานจะเป็นอย่างไรบ้างครับ"}}
+    ])
+    reply_msg = r_deep.json()["replies"][0][0]
+    assert reply_msg["text"].startswith("📌 ผลการวิเคราะห์สำหรับ: ดวงของฉัน")
+    followup_data = reply_msg["quickReply"]["items"][0]["action"]["data"]
+    assert followup_data.startswith("action=start_followup&consultation_id=")
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 166
+
+    # 8. Consume 1x Free Follow-up -> Balance stays 166!
+    post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": followup_data}}
+    ])
+    r_fu = post_line_events([
+        {"type": "message", "source": {"userId": "U_E2E_USER_01"}, "message": {"type": "text", "text": "แล้วควรเริ่มสมัครงานเดือนไหนดีครับ"}}
+    ])
+    assert "ผลการวิเคราะห์สำหรับ: ดวงของฉัน" in r_fu.json()["replies"][0][0]["text"]
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 166
+
+    # 9. Top-up another 49฿ (bal=215) -> Order 199฿ Deep Report PDF -> Balance becomes 16!
+    r_ord2 = client.post("/api/liff/topup/orders", headers=liff_hdr, json={"package_code": "starter_49"}).json()
+    slip_mock.next_amount = 49.0
+    client.post(
+        f"/api/liff/topup/orders/{r_ord2['order_id']}/slip",
+        headers=liff_hdr,
+        files={"file": ("slip2.jpg", b"fake-jpeg-bytes-2", "image/jpeg")},
+    )
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 215
+
+    r_rep = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=confirm_report_199"}}
+    ])
+    rep_flex = r_rep.json()["replies"][0][0]
+    assert rep_flex["type"] == "flex"
+    pdf_url = rep_flex["contents"]["footer"]["contents"][0]["action"]["uri"]
+    pdf_resp = client.get(pdf_url.replace("http://testserver", ""))
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.content[:4] == b"%PDF"
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 16
+
+    # 10. Verify History, Ledger, Admin Overview & PDPA History Deletion
+    hist = client.get(f"/api/liff/history?profile_id={profile_id}", headers=liff_hdr).json()
+    assert len(hist["messages"]) == 6  # deep + followup + report (3 turns = 6 msgs)
+    assert len(hist["reports"]) == 1
+
+    ov = client.get("/api/admin/overview", headers=admin_hdr).json()
+    assert ov["paid_orders_count"] == 2
+    assert ov["paid_revenue_thb"] == 248.0
+    assert ov["ai_tokens_in"] > 0
+
+    del_resp = client.delete(f"/api/liff/profiles/{profile_id}/history", headers=liff_hdr)
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted_messages"] == 6

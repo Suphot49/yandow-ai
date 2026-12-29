@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, initial-scale=1.0" />
+<title>ญาณดาว — การ์ดสรุปพื้นดวง 3 ศาสตร์</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    font-family: 'Leelawadee UI', 'Sarabun', 'Tahoma', sans-serif;
+    background: radial-gradient(circle at 20% 10%, #1E293B 0%, #0F172A 48%, #070B14 100%);
+    color: #F8FAFC;
+  }
+  .frame {
+    position: relative;
+    width: 1080px;
+    height: 1350px;
+    padding: 42px 48px 38px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .outer-border {
+    position: absolute;
+    inset: 18px;
+    border: 1.5px solid rgba(212, 175, 55, 0.45);
+    border-radius: 24px;
+    pointer-events: none;
+  }
+  .inner-border {
+    position: absolute;
+    inset: 24px;
+    border: 1px solid rgba(212, 175, 55, 0.18);
+    border-radius: 20px;
+    pointer-events: none;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.28);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .brand-title {
+    font-size: 34px;
+    font-weight: 700;
+    color: #F5E1A4;
+    letter-spacing: 0.5px;
+    line-height: 1.1;
+  }
+  .brand-sub {
+    font-size: 15px;
+    color: #94A3B8;
+    margin-top: 4px;
+    letter-spacing: 0.3px;
+  }
+  .owner-pill {
+    background: rgba(212, 175, 55, 0.14);
+    border: 1px solid rgba(212, 175, 55, 0.55);
+    border-radius: 999px;
+    padding: 10px 22px;
+    text-align: right;
+  }
+  .owner-label {
+    font-size: 12px;
+    color: #D4AF37;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+  }
+  .owner-name {
+    font-size: 21px;
+    font-weight: 700;
+    color: #FFFFFF;
+    margin-top: 2px;
+  }
+
+  /* Hero Row: Wheel + Core Identity */
+  .hero {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 28px;
+    align-items: center;
+    margin-top: 16px;
+  }
+  .wheel-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(212, 175, 55, 0.22);
+    border-radius: 20px;
+    padding: 14px;
+  }
+  .identity-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .lunar-banner {
+    background: linear-gradient(90deg, rgba(212, 175, 55, 0.18), rgba(212, 175, 55, 0.04));
+    border-left: 4px solid #D4AF37;
+    border-radius: 0 12px 12px 0;
+    padding: 12px 16px;
+  }
+  .lunar-title {
+    font-size: 13px;
+    color: #D4AF37;
+    margin-bottom: 3px;
+  }
+  .lunar-text {
+    font-size: 20px;
+    font-weight: 700;
+    color: #FFFFFF;
+  }
+  .lunar-note {
+    font-size: 13px;
+    color: #CBD5E1;
+    margin-top: 3px;
+  }
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .metric-card {
+    background: rgba(30, 41, 59, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 12px;
+    padding: 11px 14px;
+  }
+  .metric-label {
+    font-size: 12.5px;
+    color: #94A3B8;
+  }
+  .metric-value {
+    font-size: 19px;
+    font-weight: 700;
+    color: #F5E1A4;
+    margin-top: 3px;
+  }
+  .metric-sub {
+    font-size: 12.5px;
+    color: #CBD5E1;
+    margin-top: 2px;
+  }
+
+  /* Seven Numbers Matrix */
+  .section-box {
+    background: rgba(15, 23, 42, 0.62);
+    border: 1px solid rgba(212, 175, 55, 0.25);
+    border-radius: 16px;
+    padding: 16px 20px;
+    margin-top: 14px;
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .section-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #F5E1A4;
+  }
+  .section-badge {
+    font-size: 13px;
+    color: #CBD5E1;
+    background: rgba(212, 175, 55, 0.14);
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    padding: 3px 12px;
+    border-radius: 999px;
+  }
+  table.matrix {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: center;
+  }
+  table.matrix th {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #94A3B8;
+    padding: 5px 4px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  }
+  table.matrix td {
+    font-size: 15px;
+    padding: 6px 4px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+  }
+  table.matrix td.row-label {
+    text-align: left;
+    font-size: 13px;
+    color: #94A3B8;
+    width: 118px;
+    padding-left: 6px;
+  }
+  .house-mini {
+    display: block;
+    font-size: 11px;
+    color: #94A3B8;
+    font-weight: 400;
+  }
+  .num-val {
+    font-size: 17px;
+    font-weight: 700;
+    color: #F8FAFC;
+  }
+  .b4-strong {
+    display: inline-block;
+    background: rgba(212, 175, 55, 0.22);
+    border: 1px solid rgba(212, 175, 55, 0.65);
+    color: #FDE68A;
+    border-radius: 8px;
+    padding: 2px 8px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .b4-normal {
+    color: #CBD5E1;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .active-col {
+    background: rgba(212, 175, 55, 0.09);
+  }
+
+  /* Convergence Highlights */
+  .summary-box {
+    background: linear-gradient(135deg, rgba(30, 41, 59, 0.72), rgba(15, 23, 42, 0.85));
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    border-radius: 16px;
+    padding: 18px 22px;
+    margin-top: 14px;
+  }
+  .momentum-line {
+    font-size: 18px;
+    font-weight: 700;
+    color: #FDE68A;
+    margin-bottom: 10px;
+  }
+  .signal-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .signal-col-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .signal-col-title.sup { color: #6EE7B7; }
+  .signal-col-title.cau { color: #FCD34D; }
+  .signal-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .signal-list li {
+    font-size: 14px;
+    line-height: 1.45;
+    color: #E2E8F0;
+    padding-left: 14px;
+    position: relative;
+  }
+  .signal-list li::before {
+    content: "•";
+    position: absolute;
+    left: 0;
+    color: #D4AF37;
+  }
+
+  /* Footer */
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 14px;
+    border-top: 1px solid rgba(212, 175, 55, 0.25);
+    font-size: 13.5px;
+    color: #94A3B8;
+  }
+  .footer-cta {
+    color: #F5E1A4;
+    font-weight: 700;
+    font-size: 15px;
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="outer-border"></div>
+  <div class="inner-border"></div>
+
+  <!-- Header -->
+  <div class="header">
+    <div class="brand">
+      {{ emblem_svg | safe }}
+      <div>
+        <div class="brand-title">ญาณดาว <span style="font-size: 20px; font-weight: 500; color: #D4AF37;">YANDOW AI</span></div>
+        <div class="brand-sub">ศาสตร์แห่งดวงดาว เข้าใจชะตาชีวิต • ผังดวงตรีศาสตร์ไทย</div>
+      </div>
+    </div>
+    <div class="owner-pill">
+      <div class="owner-label">เจ้าของดวงชะตา</div>
+      <div class="owner-name">{{ profile_label }}</div>
+    </div>
+  </div>
+
+  <!-- Hero: Zodiac Wheel + Core Identity -->
+  <div class="hero">
+    <div class="wheel-box">
+      {{ zodiac_wheel_svg | safe }}
+    </div>
+    <div class="identity-panel">
+      <div class="lunar-banner">
+        <div class="lunar-title">ปฏิทินจันทรคติไทย (คำนวณตามเวลาพระอาทิตย์ขึ้นจริง)</div>
+        <div class="lunar-text">{{ birth_resolution.lunar_display_th }}</div>
+        <div class="lunar-note">
+          เกิดวันที่ {{ birth_date_th }}
+          {% if birth_input.birth_time_known %} • เวลา {{ birth_input.civil_time }} น.{% else %} • ไม่ระบุเวลาเกิด{% endif %}
+          • จ.{{ birth_input.birth_province }}
+        </div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <div class="metric-label">รหัสเลข 7 ตัว 9 ฐาน</div>
+          <div class="metric-value">{{ seven_numbers.code_display }}</div>
+          <div class="metric-sub">ฐานเด่น: {{ strong_b4_summary }}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">จักราศีลาหิรี</div>
+          <div class="metric-value">
+            {% if thai_zodiac.lagna_available %}ลัคนา {{ thai_zodiac.lagna.sign_th }}{% else %}อาทิตย์ {{ thai_zodiac.sun_sign_th }}{% endif %}
+          </div>
+          <div class="metric-sub">อาทิตย์ {{ thai_zodiac.sun_sign_th }} • จันทร์ {{ thai_zodiac.moon_sign_th }}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">พรหมชาติ (อายุย่าง {{ age_yang }} ปี)</div>
+          <div class="metric-value">เรือน{{ phrom_transit.phrommachat_station.name }}</div>
+          <div class="metric-sub">{{ phrom_natal.zodiac.year_th }} ธาตุ{{ phrom_natal.zodiac.element }} • {{ phrom_transit.phrommachat_station.valence }}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">พระเสวยอายุ / พระแทรก</div>
+          <div class="metric-value">{{ phrom_transit.sawoei_ayu.major_planet_th }}</div>
+          <div class="metric-sub">พระแทรก: {{ phrom_transit.sawoei_ayu.sub_planet_th }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seven Numbers Matrix (Core Bases 1-4 & 8-9) -->
+  <div class="section-box">
+    <div class="section-head">
+      <div class="section-title">ผังเลข 7 ตัว 9 ฐาน (เน้นช่องอายุย่าง {{ age_yang }} ปี: ช่องที่ {{ active_col_7 }})</div>
+      <div class="section-badge">รหัสดวง {{ seven_numbers.code_display }}</div>
+    </div>
+    <table class="matrix">
+      <thead>
+        <tr>
+          <th style="text-align:left; padding-left:6px;">ฐาน / ภพ</th>
+          {% for i in range(7) %}
+          <th class="{% if i + 1 == active_col_7 %}active-col{% endif %}">ช่อง {{ i + 1 }}{% if i + 1 == active_col_7 %} ★{% endif %}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in compact_seven_rows %}
+        <tr>
+          <td class="row-label">{{ row.label }}</td>
+          {% for cell in row.cells %}
+          <td class="{% if loop.index == active_col_7 %}active-col{% endif %}">
+            {% if row.is_base_4 %}
+              <span class="{% if cell.is_strong %}b4-strong{% else %}b4-normal{% endif %}">{{ cell.val }}</span>
+              <span class="house-mini">{{ cell.sub }}</span>
+            {% else %}
+              <span class="num-val">{{ cell.val }}</span>
+              <span class="house-mini">{{ cell.sub }}</span>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Convergence Signals -->
+  <div class="summary-box">
+    <div class="momentum-line">✨ ภาพรวมจังหวะชีวิต 3 ศาสตร์ ({{ target_date_th }}): {{ convergence.overall_momentum }}</div>
+    <div class="signal-grid">
+      <div>
+        <div class="signal-col-title sup">▲ แรงส่งเสริมเด่น</div>
+        <ul class="signal-list">
+          {% for s in convergence.supportive_signals[:2] %}
+          <li>{{ s }}</li>
+          {% else %}
+          <li>เน้นการสร้างฐานความมั่นคงและพัฒนาทักษะอย่างต่อเนื่อง</li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div>
+        <div class="signal-col-title cau">● จุดที่ควรวางแผนรอบคอบ</div>
+        <ul class="signal-list">
+          {% for c in convergence.caution_signals[:2] %}
+          <li>{{ c }}</li>
+          {% else %}
+          <li>รักษาสมดุลเวลา การสื่อสาร และสุขภาพให้สม่ำเสมอ</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <div>คำนวณด้วยระบบตรีศาสตร์ไทยแท้ • ญาณดาว (YANDOW AI)</div>
+    <div class="footer-cta">ปรึกษาเจาะลึก 24 ชม. ที่ LINE OA: ญาณดาว (YANDOW AI)</div>
+  </div>
+</div>
+</body>
+</html>

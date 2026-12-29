@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>ญาณดาว (YANDOW AI) — ศูนย์บริการดวงชะตา</title>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+  :root {
+    --navy: #0F172A;
+    --navy-soft: #1E293B;
+    --gold: #C8A24A;
+    --gold-light: #F5E1A4;
+    --ivory: #FAF7F0;
+    --slate: #475569;
+    --border: #E2E8F0;
+    --danger: #DC2626;
+    --ok: #059669;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Leelawadee UI', 'Sarabun', 'Tahoma', sans-serif;
+    background: var(--ivory);
+    color: var(--navy);
+    max-width: 520px;
+    margin: 0 auto;
+    min-height: 100vh;
+    padding-bottom: 76px;
+  }
+  .topbar {
+    background: linear-gradient(135deg, #0B1120, #1E293B);
+    color: #fff;
+    padding: 18px 18px 14px;
+    border-bottom: 3px solid var(--gold);
+  }
+  .topbar-row { display: flex; justify-content: space-between; align-items: center; }
+  .brand-name { font-size: 20px; font-weight: 700; color: var(--gold-light); }
+  .brand-sub { font-size: 11.5px; color: #CBD5E1; margin-top: 2px; }
+  .credit-pill {
+    background: rgba(200,162,74,0.2);
+    border: 1px solid var(--gold);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--gold-light);
+  }
+  .container { padding: 14px 16px; }
+  .section { display: none; }
+  .section.active { display: block; }
+  .card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 6px rgba(15,23,42,0.04);
+  }
+  .card-title { font-size: 15.5px; font-weight: 700; margin-bottom: 10px; color: var(--navy); }
+  label { display: block; font-size: 12.5px; font-weight: 600; color: var(--slate); margin: 8px 0 4px; }
+  input, select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #CBD5E1;
+    border-radius: 10px;
+    font-size: 14px;
+    font-family: inherit;
+    background: #fff;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--slate); }
+  .check-row input { width: auto; }
+  .btn {
+    display: inline-block;
+    width: 100%;
+    padding: 11px 14px;
+    border: none;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+    text-decoration: none;
+    font-family: inherit;
+    margin-top: 10px;
+  }
+  .btn-primary { background: var(--navy); color: var(--gold-light); }
+  .btn-gold { background: var(--gold); color: #0F172A; }
+  .btn-outline { background: #fff; color: var(--navy); border: 1px solid #CBD5E1; }
+  .btn-danger { background: #FEF2F2; color: var(--danger); border: 1px solid #FECACA; }
+  .btn-sm { width: auto; padding: 6px 12px; font-size: 12.5px; margin-top: 0; }
+  .profile-item {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 10px;
+    background: #FAF7F0;
+  }
+  .profile-item.is-active { border-color: var(--gold); background: #FEFCE8; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--navy);
+    color: var(--gold-light);
+    margin-left: 6px;
+  }
+  .pkg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pkg-card {
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    text-align: center;
+    cursor: pointer;
+    background: #fff;
+  }
+  .pkg-card:hover { border-color: var(--gold); background: #FEFCE8; }
+  .pkg-price { font-size: 20px; font-weight: 700; color: var(--navy); }
+  .pkg-credits { font-size: 13.5px; font-weight: 700; color: #9A721E; margin-top: 2px; }
+  .pkg-bonus { font-size: 11px; color: var(--slate); margin-top: 3px; }
+  .qr-box { text-align: center; padding: 12px; background: #FAF7F0; border-radius: 12px; border: 1px solid #E5D9BF; }
+  .qr-box img { width: 220px; height: 220px; border-radius: 10px; border: 1px solid var(--border); margin: 10px 0; }
+  .msg-bubble { padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; font-size: 13px; white-space: pre-wrap; line-height: 1.5; }
+  .msg-user { background: #E2E8F0; color: var(--navy); margin-left: 24px; }
+  .msg-assistant { background: #FAF7F0; border: 1px solid #E5D9BF; margin-right: 12px; }
+  .toast {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    background: #0F172A; color: #F5E1A4; padding: 10px 18px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; z-index: 99; display: none;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.25);
+  }
+  .navbar {
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 520px;
+    background: #0F172A; border-top: 1px solid rgba(200,162,74,0.4);
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    padding: 8px 4px;
+  }
+  .nav-btn {
+    background: none; border: none; color: #94A3B8; font-family: inherit;
+    font-size: 11.5px; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; gap: 3px; padding: 4px 2px;
+  }
+  .nav-btn.active { color: var(--gold-light); font-weight: 700; }
+  .nav-icon { font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="toast" class="toast"></div>
+
+<div class="topbar">
+  <div class="topbar-row">
+    <div>
+      <div class="brand-name">✦ ญาณดาว (YANDOW AI)</div>
+      <div class="brand-sub">ศาสตร์แห่งดวงดาว เข้าใจชะตาชีวิต</div>
+    </div>
+    <div class="credit-pill"><span id="hdrCredits">0</span> เครดิต</div>
+  </div>
+</div>
+
+<div class="container">
+  <!-- TAB 1: PROFILES (Max 5 + Free Hook Card) -->
+  <div id="sec-profiles" class="section active">
+    <div class="card">
+      <div class="card-title">📌 โปรไฟล์ดวงชะตาของคุณ (สูงสุด 5 ดวง)</div>
+      <div id="profilesList" style="font-size:13px; color:#64748B;">กำลังโหลดข้อมูล...</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">➕ เพิ่ม / ผูกดวงชะตาใหม่ (3 ศาสตร์ไทย)</div>
+      <form id="profileForm">
+        <label>ชื่อเรียกโปรไฟล์ (เช่น ดวงของฉัน, แฟน, ลูก)</label>
+        <input id="pLabel" required placeholder="เช่น ดวงของฉัน" />
+
+        <div class="row2">
+          <div>
+            <label>วัน/เดือน/ปีเกิด (ค.ศ.)</label>
+            <input id="pDate" type="date" required />
+          </div>
+          <div>
+            <label>เพศ (สำหรับวงล้อพรหมชาติ)</label>
+            <select id="pGender">
+              <option value="female">หญิง</option>
+              <option value="male">ชาย</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label>เวลาเกิด (24 ชม.)</label>
+            <input id="pTime" type="time" value="09:00" />
+          </div>
+          <div>
+            <label>จังหวัดเกิด</label>
+            <select id="pProvince"></select>
+          </div>
+        </div>
+
+        <label class="check-row">
+          <input id="pUnknownTime" type="checkbox" />
+          <span>ไม่ทราบเวลาเกิดแน่ชัด (คำนวณเลข 7 ตัว + พรหมชาติ + ดาวราศีจักร)</span>
+        </label>
+
+        <label class="check-row">
+          <input id="pConsent" type="checkbox" required checked />
+          <span>ยินยอมให้จัดเก็บวันเกิดและประวัติคำปรึกษาเพื่อความต่อเนื่องตามนโยบาย PDPA (ลบได้ทุกเมื่อ)</span>
+        </label>
+
+        <button type="submit" class="btn btn-primary">🔮 ผูกดวง 3 ศาสตร์</button>
+      </form>
+    </div>
+
+    <div id="freeCardPreview" class="card" style="display:none; text-align:center;">
+      <div class="card-title">✨ การ์ดสรุปพื้นดวง 3 ศาสตร์ของคุณ</div>
+      <img id="freeCardImg" src="" style="width:100%; border-radius:12px; border:1px solid #E2E8F0;" />
+      <a id="freeCardLink" href="#" target="_blank" class="btn btn-gold">💾 เปิดภาพขนาดเต็มเพื่อบันทึก/แชร์</a>
+    </div>
+  </div>
+
+  <!-- TAB 2: TOP-UP & PROMPTPAY QR -->
+  <div id="sec-topup" class="section">
+    <div class="card">
+      <div class="card-title">💳 เติมเครดิต (1 เครดิต = 1 บาท • อายุ 12 เดือน Rolling)</div>
+      <div id="expiryInfo" style="font-size:12.5px; color:#475569; margin-bottom:10px;"></div>
+      <div id="packagesGrid" class="pkg-grid"></div>
+    </div>
+
+    <div id="qrSection" class="card" style="display:none;">
+      <div class="card-title">สแกน PromptPay QR และส่งสลิปตรวจอัตโนมัติ</div>
+      <div class="qr-box">
+        <div id="qrAmountText" style="font-size:18px; font-weight:700; color:#0F172A;"></div>
+        <div id="qrReceiverText" style="font-size:12.5px; color:#475569; margin-top:3px;"></div>
+        <img id="qrImg" src="" alt="PromptPay QR" />
+        <div style="font-size:12px; color:#64748B;">โอนเสร็จแล้ว อัปโหลดสลิปด้านล่าง หรือส่งสลิปในแชท LINE ได้เลยครับ</div>
+      </div>
+      <label style="margin-top:12px;">อัปโหลดภาพสลิปธนาคาร (ตรวจอัตโนมัติใน 2–3 วินาที)</label>
+      <input id="slipFile" type="file" accept="image/*" />
+      <button id="btnUploadSlip" class="btn btn-gold" type="button">✅ ส่งสลิปตรวจสอบทันที</button>
+      <div id="slipResult" style="margin-top:10px; font-size:13px; white-space:pre-wrap;"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: HISTORY, REPORTS & PDPA -->
+  <div id="sec-history" class="section">
+    <div class="card">
+      <div class="card-title">📖 ประวัติคำทำนายและคลังรายงาน PDF</div>
+      <label>เลือกดูแยกตามเจ้าของดวง</label>
+      <select id="historyProfileSelect"></select>
+
+      <div style="margin-top:12px;">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px;">📜 รายงานเจาะลึก 199฿ (PDF)</div>
+        <div id="reportsList" style="font-size:13px; color:#64748B;">ยังไม่มีรายงาน</div>
+      </div>
+
+      <div style="margin-top:14px;">
+        <div style="font-size:13.5px; font-weight:700; margin-bottom:6px;">💬 ประวัติการสนทนา</div>
+        <div id="messagesList" style="font-size:13px; color:#64748B;">ยังไม่มีประวัติแชท</div>
+      </div>
+
+      <div style="margin-top:16px; padding-top:12px; border-top:1px solid #E2E8F0;">
+        <div style="font-size:12px; color:#64748B; margin-bottom:6px;">สิทธิ์ความเป็นส่วนตัว (PDPA):</div>
+        <div class="row2">
+          <button id="btnClearHistory" class="btn btn-danger btn-sm" style="width:100%;" type="button">ลบประวัติแชทดวงนี้</button>
+          <button id="btnDeleteProfile" class="btn btn-danger btn-sm" style="width:100%;" type="button">ลบโปรไฟล์ดวงนี้</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: CREDIT LEDGER -->
+  <div id="sec-ledger" class="section">
+    <div class="card">
+      <div class="card-title">🧾 สมุดบัญชีเครดิต (Credit Ledger)</div>
+      <div id="ledgerList" style="font-size:13px; color:#64748B;">กำลังโหลด...</div>
+    </div>
+  </div>
+</div>
+
+<nav class="navbar">
+  <button class="nav-btn active" data-tab="profiles"><span class="nav-icon">🔮</span><span>ดวงชะตา</span></button>
+  <button class="nav-btn" data-tab="topup"><span class="nav-icon">💳</span><span>เติมเครดิต</span></button>
+  <button class="nav-btn" data-tab="history"><span class="nav-icon">📖</span><span>ประวัติ</span></button>
+  <button class="nav-btn" data-tab="ledger"><span class="nav-icon">🧾</span><span>สมุดเครดิต</span></button>
+</nav>
+
+<script>
+  let lineUserId = localStorage.getItem('yandow_dev_uid') || 'U_LOCAL_TEST_001';
+  let displayName = 'ผู้ใช้งานทดสอบ';
+  let currentOrderId = null;
+  let meData = null;
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, 3200);
+  }
+
+  async function apiFetch(url, opts = {}) {
+    const headers = Object.assign({ 'X-Line-User-Id': lineUserId }, opts.headers || {});
+    const res = await fetch(url, Object.assign({}, opts, { headers }));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    return data;
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    const sec = document.getElementById('sec-' + tab);
+    const btn = document.querySelector(`.nav-btn[data-tab="${tab}"]`);
+    if (sec) sec.classList.add('active');
+    if (btn) btn.classList.add('active');
+    if (tab === 'history') loadHistory();
+    if (tab === 'ledger') loadLedger();
+  }
+
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById('pUnknownTime').addEventListener('change', (e) => {
+    document.getElementById('pTime').disabled = e.target.checked;
+  });
+
+  async function loadConfig() {
+    const cfg = await fetch('/api/liff/config').then(r => r.json());
+    if (cfg.liff_id && window.liff) {
+      try {
+        await liff.init({ liffId: cfg.liff_id });
+        if (liff.isLoggedIn()) {
+          const prof = await liff.getProfile();
+          lineUserId = prof.userId;
+          displayName = prof.displayName;
+        }
+      } catch (e) { console.warn('LIFF fallback dev mode', e); }
+    }
+    const sel = document.getElementById('pProvince');
+    sel.innerHTML = cfg.provinces.map(p => `<option value="${p}" ${p==='กรุงเทพมหานคร'?'selected':''}>${p}</option>`).join('');
+
+    const pkgGrid = document.getElementById('packagesGrid');
+    pkgGrid.innerHTML = cfg.packages.map(pkg => `
+      <div class="pkg-card" onclick="createTopup('${pkg.code}')">
+        <div class="pkg-price">${pkg.amount_thb} ฿</div>
+        <div class="pkg-credits">${pkg.credits} เครดิต</div>
+        <div class="pkg-bonus">${pkg.bonus_label}</div>
+      </div>
+    `).join('');
+  }
+
+  async function loadMe() {
+    meData = await apiFetch('/api/liff/me');
+    document.getElementById('hdrCredits').textContent = meData.credits.credit_balance;
+    const exp = meData.credits.credit_expires_at
+      ? `หมดอายุ: ${new Date(meData.credits.credit_expires_at).toLocaleDateString('th-TH')} (เหลือ ${meData.credits.days_until_expiry} วัน)`
+      : 'ยังไม่มีเครดิตคงเหลือ';
+    document.getElementById('expiryInfo').textContent = exp;
+
+    const listEl = document.getElementById('profilesList');
+    const histSel = document.getElementById('historyProfileSelect');
+    if (!meData.profiles.length) {
+      listEl.innerHTML = 'ยังไม่มีโปรไฟล์ดวงครับ กรอกข้อมูลด้านล่างเพื่อผูกดวง 3 ศาสตร์ฟรี 1 ครั้งได้เลยครับ';
+      histSel.innerHTML = '';
+      return;
+    }
+
+    listEl.innerHTML = meData.profiles.map(p => {
+      const isAct = p.id === meData.active_profile_id;
+      return `
+        <div class="profile-item ${isAct ? 'is-active' : ''}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong>${p.label}</strong>
+              ${isAct ? '<span class="badge">กำลังใช้งาน</span>' : ''}
+              ${p.is_primary ? '<span class="badge" style="background:#B58D3D; color:#0F172A;">หลัก</span>' : ''}
+            </div>
+            ${!isAct ? `<button class="btn btn-outline btn-sm" onclick="activateProfile('${p.id}')">สลับใช้ดวงนี้</button>` : ''}
+          </div>
+          <div style="font-size:12.5px; color:#475569; margin-top:5px;">
+            ${p.lunar_display_th} • รหัส 7 ตัว: <strong>${p.seven_code}</strong>
+            ${p.lagna_sign ? ` • ลัคนา${p.lagna_sign}` : ' • ไม่ระบุเวลาเกิด'}
+          </div>
+          ${p.free_card_url ? `<a href="${p.free_card_url}" target="_blank" style="display:inline-block; margin-top:6px; font-size:12.5px; color:#9A721E; font-weight:700;">🖼 ดูการ์ดพื้นดวงฟรี</a>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    histSel.innerHTML = meData.profiles.map(p =>
+      `<option value="${p.id}" ${p.id===meData.active_profile_id?'selected':''}>${p.label}</option>`
+    ).join('');
+  }
+
+  async function activateProfile(id) {
+    await apiFetch(`/api/liff/profiles/${id}/activate`, { method: 'POST' });
+    showToast('สลับเจ้าของดวงเรียบร้อยแล้วครับ');
+    await loadMe();
+  }
+
+  document.getElementById('profileForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const unknownTime = document.getElementById('pUnknownTime').checked;
+      const body = {
+        label: document.getElementById('pLabel').value,
+        birth_date: document.getElementById('pDate').value,
+        birth_time: unknownTime ? null : document.getElementById('pTime').value,
+        birth_time_known: !unknownTime,
+        gender: document.getElementById('pGender').value,
+        birth_province: document.getElementById('pProvince').value,
+        pdpa_consent: document.getElementById('pConsent').checked,
+        display_name: displayName,
+      };
+      showToast('กำลังผูกดวง 3 ศาสตร์...');
+      const res = await apiFetch('/api/liff/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      showToast(`ผูกดวง '${res.label}' เรียบร้อยแล้วครับ`);
+      if (res.free_card_url) {
+        document.getElementById('freeCardImg').src = res.free_card_url + '?t=' + Date.now();
+        document.getElementById('freeCardLink').href = res.free_card_url;
+        document.getElementById('freeCardPreview').style.display = 'block';
+      }
+      e.target.reset();
+      await loadMe();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  async function createTopup(code) {
+    try {
+      const order = await apiFetch('/api/liff/topup/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ package_code: code }),
+      });
+      currentOrderId = order.order_id;
+      document.getElementById('qrAmountText').textContent = `ยอดโอน ${order.amount_thb.toFixed(2)} บาท → รับ ${order.credits_to_grant} เครดิต`;
+      document.getElementById('qrReceiverText').textContent = `บัญชีผู้รับ: ${order.receiver_name_th} (${order.receiver_bank})`;
+      document.getElementById('qrImg').src = order.qr_image_url;
+      document.getElementById('slipResult').textContent = '';
+      document.getElementById('qrSection').style.display = 'block';
+      showToast('สร้าง PromptPay QR เรียบร้อยแล้วครับ');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  document.getElementById('btnUploadSlip').addEventListener('click', async () => {
+    const fileInput = document.getElementById('slipFile');
+    if (!currentOrderId || !fileInput.files.length) {
+      showToast('กรุณาเลือกไฟล์ภาพสลิปก่อนครับ');
+      return;
+    }
+    const fd = new FormData();
+    fd.append('file', fileInput.files[0]);
+    try {
+      showToast('กำลังตรวจสลิป...');
+      const res = await apiFetch(`/api/liff/topup/orders/${currentOrderId}/slip`, {
+        method: 'POST',
+        body: fd,
+      });
+      document.getElementById('slipResult').textContent = res.message_th;
+      if (res.success) {
+        showToast(`เติมเครดิตสำเร็จ +${res.credits_granted} เครดิต!`);
+        await loadMe();
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  async function loadHistory() {
+    const pid = document.getElementById('historyProfileSelect').value;
+    if (!pid) return;
+    const data = await apiFetch(`/api/liff/history?profile_id=${encodeURIComponent(pid)}`);
+    const repEl = document.getElementById('reportsList');
+    repEl.innerHTML = data.reports.length
+      ? data.reports.map(r => `<div style="margin-bottom:6px;"><a href="${r.pdf_url}" target="_blank" style="color:#9A721E; font-weight:700;">📄 รายงานปี พ.ศ. ${r.target_year_be} (${new Date(r.created_at).toLocaleDateString('th-TH')})</a></div>`).join('')
+      : 'ยังไม่มีรายงาน PDF ของโปรไฟล์นี้';
+
+    const msgEl = document.getElementById('messagesList');
+    msgEl.innerHTML = data.messages.length
+      ? data.messages.map(m => `<div class="msg-bubble ${m.role==='user'?'msg-user':'msg-assistant'}">${m.content}</div>`).join('')
+      : 'ยังไม่มีประวัติการสนทนาของโปรไฟล์นี้';
+  }
+
+  document.getElementById('historyProfileSelect').addEventListener('change', loadHistory);
+
+  document.getElementById('btnClearHistory').addEventListener('click', async () => {
+    const pid = document.getElementById('historyProfileSelect').value;
+    if (!pid || !confirm('ยืนยันลบประวัติแชทและความจำทั้งหมดของโปรไฟล์นี้ตามสิทธิ์ PDPA?')) return;
+    await apiFetch(`/api/liff/profiles/${pid}/history`, { method: 'DELETE' });
+    showToast('ลบประวัติแชทเรียบร้อยแล้วครับ');
+    await loadHistory();
+  });
+
+  document.getElementById('btnDeleteProfile').addEventListener('click', async () => {
+    const pid = document.getElementById('historyProfileSelect').value;
+    if (!pid || !confirm('ยืนยันลบโปรไฟล์ดวงนี้และข้อมูลทั้งหมดอย่างถาวร?')) return;
+    await apiFetch(`/api/liff/profiles/${pid}`, { method: 'DELETE' });
+    showToast('ลบโปรไฟล์เรียบร้อยแล้วครับ');
+    await loadMe();
+    await loadHistory();
+  });
+
+  async function loadLedger() {
+    const data = await apiFetch('/api/liff/ledger');
+    const el = document.getElementById('ledgerList');
+    if (!data.entries.length) {
+      el.innerHTML = 'ยังไม่มีรายการเคลื่อนไหวเครดิตครับ';
+      return;
+    }
+    el.innerHTML = data.entries.map(e => `
+      <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #E2E8F0;">
+        <div>
+          <div style="font-weight:700; color:#0F172A;">${e.note || e.reason}</div>
+          <div style="font-size:11.5px; color:#64748B;">${new Date(e.created_at).toLocaleString('th-TH')}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-weight:700; color:${e.delta>=0?'#059669':'#DC2626'};">${e.delta>=0?'+':''}${e.delta}</div>
+          <div style="font-size:11.5px; color:#64748B;">คงเหลือ ${e.balance_after}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  (async function init() {
+    await loadConfig();
+    await loadMe();
+    const hash = location.hash.replace('#', '');
+    if (['profiles', 'topup', 'history', 'ledger'].includes(hash)) switchTab(hash);
+  })();
+</script>
+</body>
+</html>

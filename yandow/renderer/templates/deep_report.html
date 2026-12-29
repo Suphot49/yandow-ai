@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<title>รายงานเจาะลึกพื้นดวงและดวงจรรายปี — ญาณดาว (YANDOW AI)</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 11mm 14mm 12mm 14mm;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Leelawadee UI', 'Sarabun', 'Tahoma', sans-serif;
+    background: #FFFFFF;
+    color: #1E293B;
+    font-size: 13px;
+    line-height: 1.62;
+  }
+  .page {
+    page-break-after: always;
+    position: relative;
+  }
+  .page:last-child {
+    page-break-after: auto;
+  }
+
+  /* Cover Banner */
+  .banner {
+    background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+    color: #F8FAFC;
+    border-radius: 14px;
+    padding: 15px 20px;
+    border-bottom: 4px solid #C8A24A;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .banner-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .brand-h1 {
+    font-size: 24px;
+    font-weight: 700;
+    color: #F5E1A4;
+    line-height: 1.15;
+  }
+  .brand-tagline {
+    font-size: 12px;
+    color: #CBD5E1;
+    margin-top: 2px;
+  }
+  .banner-right {
+    text-align: right;
+  }
+  .report-badge {
+    display: inline-block;
+    background: rgba(200, 162, 74, 0.22);
+    border: 1px solid #C8A24A;
+    color: #FDE68A;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 5px;
+  }
+  .owner-heading {
+    font-size: 16px;
+    font-weight: 700;
+    color: #FFFFFF;
+  }
+  .report-date {
+    font-size: 11.5px;
+    color: #94A3B8;
+    margin-top: 2px;
+  }
+
+  /* Executive Summary */
+  .exec-box {
+    background: #FAF7F0;
+    border-left: 4px solid #B58D3D;
+    border-radius: 0 10px 10px 0;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 12.4px;
+    line-height: 1.54;
+  }
+  .exec-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #7C5E22;
+    margin-bottom: 3px;
+  }
+
+  /* Dashboard Grid */
+  .dash-grid {
+    display: grid;
+    grid-template-columns: 244px 1fr;
+    gap: 14px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .wheel-card {
+    background: #FAF7F0;
+    border: 1px solid #E5D9BF;
+    border-radius: 12px;
+    padding: 8px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  table.info-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.8px;
+    line-height: 1.45;
+  }
+  table.info-table td {
+    padding: 4.5px 7px;
+    border-bottom: 1px solid #E2E8F0;
+    vertical-align: top;
+  }
+  table.info-table td.k {
+    width: 36%;
+    font-weight: 700;
+    color: #475569;
+    background: #F8FAFC;
+  }
+  table.info-table td.v {
+    color: #0F172A;
+  }
+
+  /* Full 9-Base Table */
+  .section-h2 {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: #0F172A;
+    padding-bottom: 5px;
+    border-bottom: 2px solid #D4AF37;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .section-h2 span.sub {
+    font-size: 11.5px;
+    font-weight: 400;
+    color: #64748B;
+  }
+  table.full-matrix {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: center;
+    font-size: 11.2px;
+    line-height: 1.32;
+    margin-bottom: 4px;
+  }
+  table.full-matrix th {
+    background: #0F172A;
+    color: #F5E1A4;
+    padding: 4.5px 4px;
+    font-weight: 600;
+  }
+  table.full-matrix td {
+    padding: 3.5px 3px;
+    border: 1px solid #E2E8F0;
+  }
+  table.full-matrix td.rlabel {
+    text-align: left;
+    padding-left: 7px;
+    font-weight: 700;
+    color: #334155;
+    background: #F8FAFC;
+    width: 96px;
+  }
+  table.full-matrix td.active-col {
+    background: #FEF9E7;
+  }
+  .h-tag {
+    display: block;
+    font-size: 9.8px;
+    color: #64748B;
+  }
+  .strong-pill {
+    display: inline-block;
+    background: #FEF3C7;
+    border: 1px solid #D97706;
+    color: #92400E;
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-weight: 700;
+  }
+
+  /* Insight Cards */
+  .tri-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .insight-card {
+    background: #FAF7F0;
+    border: 1px solid #E5D9BF;
+    border-radius: 10px;
+    padding: 11px 14px;
+  }
+  .insight-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0F172A;
+    margin-bottom: 4px;
+  }
+  .pillars-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .pillar-card {
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-top: 3px solid #0F172A;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .pillar-card.gold-top {
+    border-top-color: #C8A24A;
+  }
+  .pillar-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0F172A;
+    margin-bottom: 5px;
+  }
+
+  /* Quarters Roadmap */
+  .quarter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .quarter-card {
+    display: grid;
+    grid-template-columns: 185px 1fr;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .quarter-left {
+    background: #0F172A;
+    color: #F5E1A4;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 13px;
+  }
+  .quarter-right {
+    background: #FAF7F0;
+    padding: 11px 14px;
+  }
+  .quarter-focus {
+    font-weight: 700;
+    color: #0F172A;
+    margin-bottom: 3px;
+  }
+
+  /* Checklist */
+  .checklist-box {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+  }
+  .checklist {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 6px;
+  }
+  .checklist li {
+    padding-left: 20px;
+    position: relative;
+  }
+  .checklist li::before {
+    content: "✦";
+    position: absolute;
+    left: 0;
+    color: #B58D3D;
+    font-weight: 700;
+  }
+
+  /* Footer Disclaimer */
+  .disclaimer {
+    margin-top: 16px;
+    padding-top: 10px;
+    border-top: 1px solid #E2E8F0;
+    font-size: 11px;
+    color: #64748B;
+    display: flex;
+    justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+
+<!-- PAGE 1: Cover, Executive Summary & 3-System Chart -->
+<div class="page">
+  <div class="banner">
+    <div class="banner-left">
+      {{ emblem_svg | safe }}
+      <div>
+        <div class="brand-h1">ญาณดาว (YANDOW AI)</div>
+        <div class="brand-tagline">ศาสตร์แห่งดวงดาว เข้าใจชะตาชีวิต • รายงานวิเคราะห์พื้นดวงและดวงจรรายปี</div>
+      </div>
+    </div>
+    <div class="banner-right">
+      <div class="report-badge">DEEP REPORT • ตรีศาสตร์ไทย</div>
+      <div class="owner-heading">{{ report_content.header }}</div>
+      <div class="report-date">จัดทำเมื่อ {{ target_date_th }} (อายุย่าง {{ age_yang }} ปี)</div>
+    </div>
+  </div>
+
+  <div class="exec-box">
+    <div class="exec-title">บทสรุปผู้บริหารและภาพรวมจังหวะชีวิต (Executive Summary)</div>
+    <div>{{ report_content.executive_summary }}</div>
+  </div>
+
+  <div class="dash-grid">
+    <div class="wheel-card">
+      {{ zodiac_wheel_svg | safe }}
+    </div>
+    <table class="info-table">
+      <tr><td class="k">วันเกิดสากล</td><td class="v">{{ birth_date_th }} {% if birth_input.birth_time_known %}เวลา {{ birth_input.civil_time }} น.{% else %}(ไม่ระบุเวลาเกิด){% endif %}</td></tr>
+      <tr><td class="k">สถานที่เกิด</td><td class="v">จังหวัด{{ birth_input.birth_province }}</td></tr>
+      <tr><td class="k">ปฏิทินจันทรคติไทย</td><td class="v"><strong>{{ birth_resolution.lunar_display_th }}</strong>{% if birth_resolution.is_before_sunrise %} (ตัดวันก่อนพระอาทิตย์ขึ้น {{ birth_resolution.sunrise_utc7 }} น.){% endif %}</td></tr>
+      <tr><td class="k">รหัสเลข 7 ตัว 9 ฐาน</td><td class="v"><strong>{{ seven_numbers.code_display }}</strong> • ฐานกำลังเด่น: {{ strong_b4_summary }}</td></tr>
+      <tr><td class="k">พรหมชาติ (อายุย่าง {{ age_yang }} ปี)</td><td class="v">{{ phrom_natal.zodiac.year_th }} (ธาตุ{{ phrom_natal.zodiac.element }}) • ตกเรือน<strong>{{ phrom_transit.phrommachat_station.name }}</strong> ({{ phrom_transit.phrommachat_station.valence }})</td></tr>
+      <tr><td class="k">มหาทักษาจร & เสวยอายุ</td><td class="v">พระเสวยอายุ: <strong>{{ phrom_transit.sawoei_ayu.major_planet_th }}</strong> • พระแทรก: <strong>{{ phrom_transit.sawoei_ayu.sub_planet_th }}</strong></td></tr>
+      <tr><td class="k">จักราศีลาหิรี</td><td class="v">{% if thai_zodiac.lagna_available %}ลัคนาราศี<strong>{{ thai_zodiac.lagna.sign_th }}</strong> ({{ thai_zodiac.lagna.degree_dms }}) • {% endif %}อาทิตย์ {{ thai_zodiac.sun_sign_th }} • จันทร์ {{ thai_zodiac.moon_sign_th }}</td></tr>
+      <tr><td class="k">ทิศทางร่วม 3 ศาสตร์</td><td class="v"><strong>{{ convergence.overall_momentum }}</strong></td></tr>
+    </table>
+  </div>
+
+  <div class="section-h2">
+    <span>ตารางเลข 7 ตัว 9 ฐานฉบับสมบูรณ์ (35 ภพ)</span>
+    <span class="sub">แถบสีทองอ่อนแสดงช่องอายุย่าง {{ age_yang }} ปี (ช่องที่ {{ active_col_7 }})</span>
+  </div>
+  <table class="full-matrix">
+    <thead>
+      <tr>
+        <th style="text-align:left; padding-left:7px;">ฐาน</th>
+        {% for i in range(7) %}
+        <th>ช่อง {{ i + 1 }}{% if i + 1 == active_col_7 %} ★{% endif %}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in full_seven_rows %}
+      <tr>
+        <td class="rlabel">{{ row.label }}</td>
+        {% for cell in row.cells %}
+        <td class="{% if loop.index == active_col_7 %}active-col{% endif %}">
+          {% if row.is_base_4 %}
+            <span class="{% if cell.is_strong %}strong-pill{% endif %}">{{ cell.val }}</span>
+            <span class="h-tag">{{ cell.sub }}</span>
+          {% else %}
+            <strong>{{ cell.val }}</strong>
+            {% if cell.sub %}<span class="h-tag">{{ cell.sub }}</span>{% endif %}
+          {% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- PAGE 2: 3-System Deep Dive & 4 Life Pillars -->
+<div class="page">
+  <div class="section-h2">
+    <span>ส่วนที่ 1: เจาะลึกพื้นดวงและจังหวะชีวิตเทียบ 3 ศาสตร์ (Cross-Validation)</span>
+    <span class="sub">{{ report_content.header }}</span>
+  </div>
+
+  <div class="tri-grid">
+    <div class="insight-card">
+      <div class="insight-title">1. มุมมองเลข 7 ตัว 9 ฐาน (รหัสดวง {{ seven_numbers.code_display }})</div>
+      <div>{{ report_content.three_systems_profile.seven_numbers_insight }}</div>
+    </div>
+    <div class="insight-card">
+      <div class="insight-title">2. มุมมองพรหมชาติ มหาทักษา และพระเสวยอายุ</div>
+      <div>{{ report_content.three_systems_profile.phrommachat_taksa_insight }}</div>
+    </div>
+    <div class="insight-card">
+      <div class="insight-title">3. มุมมองโหราศาสตร์ไทยจักราศี (ระบบลาหิรี / นิรายนะ)</div>
+      <div>{{ report_content.three_systems_profile.thai_zodiac_insight }}</div>
+    </div>
+  </div>
+
+  <div class="section-h2">
+    <span>ส่วนที่ 2: วิเคราะห์เจาะลึก 4 มิติหลักของชีวิต</span>
+    <span class="sub">แนวทางปฏิบัติที่ใช้ได้จริงในชีวิตประจำวัน</span>
+  </div>
+
+  <div class="pillars-grid">
+    <div class="pillar-card">
+      <div class="pillar-title">💼 การงานและเส้นทางความก้าวหน้า</div>
+      <div>{{ report_content.life_pillars.career }}</div>
+    </div>
+    <div class="pillar-card gold-top">
+      <div class="pillar-title">💰 การเงินและการบริหารทรัพย์สิน</div>
+      <div>{{ report_content.life_pillars.finance }}</div>
+    </div>
+    <div class="pillar-card gold-top">
+      <div class="pillar-title">🤝 ความรัก ครอบครัว และความสัมพันธ์</div>
+      <div>{{ report_content.life_pillars.love_relationships }}</div>
+    </div>
+    <div class="pillar-card">
+      <div class="pillar-title">🌿 สุขภาพและการดูแลสมดุลเชิงป้องกัน</div>
+      <div>{{ report_content.life_pillars.health_cautions }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- PAGE 3: 12-Month Quarterly Roadmap & Actionable Checklist -->
+<div class="page">
+  <div class="section-h2">
+    <span>ส่วนที่ 3: แผนจังหวะชีวิต 12 เดือนข้างหน้า (แบ่งตามไตรมาส)</span>
+    <span class="sub">{{ report_content.header }}</span>
+  </div>
+
+  <div class="quarter-list">
+    {% for q in report_content.yearly_roadmap_quarters %}
+    <div class="quarter-card">
+      <div class="quarter-left">{{ q.period }}</div>
+      <div class="quarter-right">
+        <div class="quarter-focus">จุดเด่นช่วงนี้: {{ q.focus }}</div>
+        <div>{{ q.advice }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="section-h2">
+    <span>ส่วนที่ 4: เช็กลิสต์แนวทางเสริมสมดุลและวางแผนชีวิตจากญาณดาว</span>
+    <span class="sub">ทำตามได้จริงอย่างมีสติ</span>
+  </div>
+
+  <div class="checklist-box">
+    <ul class="checklist">
+      {% for item in report_content.actionable_checklist %}
+      <li>{{ item }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="disclaimer">
+    <div>ญาณดาว (YANDOW AI) — ศาสตร์แห่งดวงดาว เข้าใจชะตาชีวิต</div>
+    <div>เอกสารนี้จัดทำเพื่อประกอบการวางแผนชีวิตอย่างมีสติ ไม่ใช่คำแนะนำทางการแพทย์หรือการลงทุน</div>
+  </div>
+</div>
+
+</body>
+</html>

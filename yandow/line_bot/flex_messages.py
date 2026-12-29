@@ -1,0 +1,354 @@
+"""
+Branded LINE Flex Message Builders for YANDOW AI (ญาณดาว).
+
+Palette: Midnight Indigo (#0F172A), Burnished Gold (#C8A24A), Warm Ivory (#FAF7F0).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from yandow.payment.packages import TOPUP_PACKAGES
+
+
+def text_message(
+    text: str,
+    quick_reply_items: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    msg: dict[str, Any] = {"type": "text", "text": text[:4900]}
+    if quick_reply_items:
+        msg["quickReply"] = {"items": quick_reply_items[:13]}
+    return msg
+
+
+def quick_reply_postback(label: str, data: str, display_text: Optional[str] = None) -> dict[str, Any]:
+    action: dict[str, Any] = {"type": "postback", "label": label[:20], "data": data}
+    if display_text:
+        action["displayText"] = display_text
+    return {"type": "action", "action": action}
+
+
+def build_welcome_flex(liff_url: str) -> dict[str, Any]:
+    return {
+        "type": "flex",
+        "altText": "ยินดีต้อนรับสู่ ญาณดาว (YANDOW AI) — ผูกดวง 3 ศาสตร์ฟรี",
+        "contents": {
+            "type": "bubble",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#0F172A",
+                "paddingAll": "20px",
+                "contents": [
+                    {"type": "text", "text": "✦ ญาณดาว (YANDOW AI)", "color": "#F5E1A4", "weight": "bold", "size": "xl"},
+                    {"type": "text", "text": "ศาสตร์แห่งดวงดาว เข้าใจชะตาชีวิต", "color": "#CBD5E1", "size": "xs", "margin": "sm"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "md",
+                "contents": [
+                    {"type": "text", "text": "สวัสดีครับ ผู้ช่วยญาณดาวยินดีต้อนรับครับ", "weight": "bold", "size": "md", "color": "#0F172A", "wrap": True},
+                    {
+                        "type": "text",
+                        "text": "เราผสานการคำนวณโหราศาสตร์ไทย 3 ศาสตร์แท้ (เลข 7 ตัว 9 ฐาน + พรหมชาติ + จักราศีลาหิรี) ด้วยโค้ดแม่นยำ 100% เพื่อเป็นที่ปรึกษาชีวิตที่สุภาพและเข้าใจง่ายตลอด 24 ชม.",
+                        "size": "sm",
+                        "color": "#334155",
+                        "wrap": True,
+                    },
+                    {"type": "text", "text": "🎁 สิทธิ์พิเศษสำหรับสมาชิกใหม่: ผูกดวง 3 ศาสตร์พร้อมการ์ดสรุปพื้นดวงฟรี 1 ครั้งครับ", "size": "xs", "color": "#7C5E22", "weight": "bold", "wrap": True},
+                ],
+            },
+            "footer": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "sm",
+                "contents": [
+                    {
+                        "type": "button",
+                        "style": "primary",
+                        "color": "#0F172A",
+                        "action": {"type": "uri", "label": "🔮 ผูกดวง 3 ศาสตร์ฟรีเลย", "uri": f"{liff_url}#profiles"},
+                    }
+                ],
+            },
+        },
+    }
+
+
+def build_service_confirm_flex(
+    profile_label: str,
+    credit_balance: int,
+    service_group: str,
+    liff_url: str,
+) -> dict[str, Any]:
+    """
+    Confirmation Flex explicitly showing WHOSE chart is currently active
+    before the user starts a paid reading (prevents Multi-Profile mix-ups).
+    """
+    buttons: list[dict[str, Any]] = []
+    if service_group == "qa":
+        title = "เลือกโหมดถามคำถาม"
+        buttons = [
+            {
+                "type": "button",
+                "style": "primary",
+                "color": "#1E293B",
+                "action": {
+                    "type": "postback",
+                    "label": "ถามกระชับ (29 เครดิต)",
+                    "data": "action=start_service&service=quick_29",
+                    "displayText": "เลือกถามกระชับ (29 เครดิต)",
+                },
+            },
+            {
+                "type": "button",
+                "style": "primary",
+                "color": "#B58D3D",
+                "action": {
+                    "type": "postback",
+                    "label": "เจาะลึก 3 ศาสตร์ + ถามต่อ 1 ครั้ง (49฿)",
+                    "data": "action=start_service&service=deep_49",
+                    "displayText": "เลือกถามเจาะลึก 3 ศาสตร์ (49 เครดิต)",
+                },
+            },
+        ]
+    elif service_group == "dream_goodday":
+        title = "ทำนายฝัน / เช็กวันดีส่วนบุคคล"
+        buttons = [
+            {
+                "type": "button",
+                "style": "primary",
+                "color": "#1E293B",
+                "action": {
+                    "type": "postback",
+                    "label": "🌙 ทำนายฝันเชื่อมพื้นดวง (29฿)",
+                    "data": "action=start_service&service=dream_29",
+                    "displayText": "เลือกทำนายฝันเชื่อมพื้นดวง (29 เครดิต)",
+                },
+            },
+            {
+                "type": "button",
+                "style": "primary",
+                "color": "#B58D3D",
+                "action": {
+                    "type": "postback",
+                    "label": "📅 เช็กวันดี-วันระวัง 14 วัน (29฿)",
+                    "data": "action=start_service&service=good_day_29",
+                    "displayText": "เลือกเช็กวันดีส่วนบุคคล (29 เครดิต)",
+                },
+            },
+        ]
+    else:  # report_199
+        title = "รายงานเจาะลึกพื้นดวง & ดวงจรรายปี"
+        buttons = [
+            {
+                "type": "button",
+                "style": "primary",
+                "color": "#B58D3D",
+                "action": {
+                    "type": "postback",
+                    "label": "📜 ยืนยันออกรายงาน PDF (199 เครดิต)",
+                    "data": "action=confirm_report_199",
+                    "displayText": "ยืนยันออกรายงานเจาะลึก (199 เครดิต)",
+                },
+            }
+        ]
+
+    buttons.append(
+        {
+            "type": "button",
+            "style": "secondary",
+            "action": {"type": "uri", "label": "🔄 สลับเจ้าของดวง / เพิ่มดวงครอบครัว", "uri": f"{liff_url}#profiles"},
+        }
+    )
+
+    return {
+        "type": "flex",
+        "altText": f"{title} — เจ้าของดวง: {profile_label}",
+        "contents": {
+            "type": "bubble",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#0F172A",
+                "paddingAll": "16px",
+                "contents": [
+                    {"type": "text", "text": title, "color": "#F5E1A4", "weight": "bold", "size": "md"},
+                    {"type": "text", "text": f"📌 เจ้าของดวง: {profile_label}", "color": "#FFFFFF", "size": "sm", "weight": "bold", "margin": "xs"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "sm",
+                "contents": [
+                    {"type": "text", "text": f"เครดิตคงเหลือของคุณ: {credit_balance} เครดิต", "size": "sm", "color": "#334155", "weight": "bold"},
+                    {"type": "text", "text": "กรุณาตรวจสอบชื่อเจ้าของดวงให้ถูกต้องก่อนเริ่มคำถามนะครับ", "size": "xs", "color": "#64748B", "wrap": True},
+                ],
+            },
+            "footer": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "sm",
+                "contents": buttons,
+            },
+        },
+    }
+
+
+def build_topup_packages_flex(
+    credit_balance: int,
+    expires_label: str,
+    liff_url: str,
+) -> dict[str, Any]:
+    pkg_buttons = []
+    for pkg in TOPUP_PACKAGES.values():
+        pkg_buttons.append(
+            {
+                "type": "button",
+                "style": "primary" if pkg.code in ("popular_99", "deep_199") else "secondary",
+                "color": "#0F172A" if pkg.code == "popular_99" else ("#B58D3D" if pkg.code == "deep_199" else None),
+                "action": {
+                    "type": "postback",
+                    "label": f"{pkg.amount_thb:.0f}฿ → {pkg.credits} เครดิต ({pkg.bonus_label})"[:40],
+                    "data": f"action=select_topup&package={pkg.code}",
+                    "displayText": f"เลือกเติมแพ็กเกจ {pkg.amount_thb:.0f} บาท",
+                },
+            }
+        )
+    # Remove None colors
+    for b in pkg_buttons:
+        if b.get("color") is None:
+            b.pop("color", None)
+
+    return {
+        "type": "flex",
+        "altText": f"เติมเครดิตญาณดาว (คงเหลือ {credit_balance} เครดิต)",
+        "contents": {
+            "type": "bubble",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#0F172A",
+                "paddingAll": "16px",
+                "contents": [
+                    {"type": "text", "text": "💳 เติมเครดิต ญาณดาว", "color": "#F5E1A4", "weight": "bold", "size": "lg"},
+                    {"type": "text", "text": f"คงเหลือ {credit_balance} เครดิต • {expires_label}", "color": "#CBD5E1", "size": "xs", "margin": "xs"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "xs",
+                "contents": [
+                    {"type": "text", "text": "เครดิตมีอายุ 12 เดือน และต่ออายุอัตโนมัติทุกครั้งที่เติมเพิ่มครับ", "size": "xs", "color": "#475569", "wrap": True},
+                    {"type": "text", "text": "เลือกแพ็กเกจด้านล่างเพื่อรับ PromptPay QR แล้วส่งสลิปในแชทนี้ได้เลยครับ", "size": "xs", "color": "#475569", "wrap": True},
+                ],
+            },
+            "footer": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "sm",
+                "contents": pkg_buttons + [
+                    {"type": "button", "style": "link", "action": {"type": "uri", "label": "ดูสมุดประวัติเครดิต", "uri": f"{liff_url}#ledger"}}
+                ],
+            },
+        },
+    }
+
+
+def build_promptpay_qr_flex(
+    amount_thb: float,
+    credits_to_grant: int,
+    receiver_name_th: str,
+    bank_code: str,
+    qr_image_url: str,
+) -> dict[str, Any]:
+    return {
+        "type": "flex",
+        "altText": f"QR พร้อมเพย์ ยอด {amount_thb:,.2f} บาท ({credits_to_grant} เครดิต)",
+        "contents": {
+            "type": "bubble",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#0F172A",
+                "paddingAll": "14px",
+                "contents": [
+                    {"type": "text", "text": "สแกน PromptPay QR เพื่อเติมเครดิต", "color": "#F5E1A4", "weight": "bold", "size": "md"},
+                    {"type": "text", "text": f"ยอดโอน {amount_thb:,.2f} บาท → รับ {credits_to_grant} เครดิต", "color": "#FFFFFF", "size": "sm", "margin": "xs"},
+                ],
+            },
+            "hero": {
+                "type": "image",
+                "url": qr_image_url,
+                "size": "full",
+                "aspectRatio": "1:1",
+                "aspectMode": "fit",
+                "backgroundColor": "#FFFFFF",
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "xs",
+                "contents": [
+                    {"type": "text", "text": f"บัญชีผู้รับ: {receiver_name_th} ({bank_code})", "size": "xs", "weight": "bold", "color": "#0F172A", "wrap": True},
+                    {"type": "text", "text": "หลังโอนเสร็จ กรุณาส่งภาพสลิปต้นฉบับเข้ามาในแชทนี้ได้เลยครับ ระบบจะตรวจและเติมเครดิตอัตโนมัติใน 2–3 วินาที ✅", "size": "xs", "color": "#475569", "wrap": True},
+                ],
+            },
+        },
+    }
+
+
+def build_deep_report_ready_flex(
+    profile_label: str,
+    teaser_text: str,
+    pdf_url: str,
+) -> dict[str, Any]:
+    return {
+        "type": "flex",
+        "altText": f"รายงานเจาะลึก 199฿ ของ {profile_label} พร้อมให้อ่านแล้วครับ",
+        "contents": {
+            "type": "bubble",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#0F172A",
+                "paddingAll": "16px",
+                "contents": [
+                    {"type": "text", "text": "📜 รายงานเจาะลึก 3 ศาสตร์พร้อมแล้ว", "color": "#F5E1A4", "weight": "bold", "size": "md"},
+                    {"type": "text", "text": f"📌 สำหรับ: {profile_label}", "color": "#FFFFFF", "size": "sm", "margin": "xs"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "contents": [
+                    {"type": "text", "text": teaser_text[:1000], "size": "sm", "color": "#1E293B", "wrap": True},
+                ],
+            },
+            "footer": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "contents": [
+                    {
+                        "type": "button",
+                        "style": "primary",
+                        "color": "#B58D3D",
+                        "action": {"type": "uri", "label": "📄 เปิดอ่าน / ดาวน์โหลดรายงาน PDF", "uri": pdf_url},
+                    }
+                ],
+            },
+        },
+    }

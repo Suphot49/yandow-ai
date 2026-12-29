@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+yandow/data/yandow_dev.sqlite
+yandow/data/generated_assets/
+*.log
+
+# Reference books, media & local installers (exclude from GitHub)
+ตำรา/
+*.m4a
+PowerShell Installer.exe
+Microsoft.Services.Store.winmd
+
