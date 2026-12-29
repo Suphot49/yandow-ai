@@ -71,7 +71,7 @@ def build_welcome_flex(liff_url: str) -> dict[str, Any]:
                         "type": "button",
                         "style": "primary",
                         "color": "#0F172A",
-                        "action": {"type": "uri", "label": "🔮 ผูกดวง 3 ศาสตร์ฟรีเลย", "uri": f"{liff_url}#profiles"},
+                        "action": {"type": "uri", "label": "🔮 ผูกดวง 3 ศาสตร์ฟรีเลย", "uri": f"{liff_url}?tab=profiles"},
                     }
                 ],
             },
@@ -90,8 +90,10 @@ def build_service_confirm_flex(
     before the user starts a paid reading (prevents Multi-Profile mix-ups).
     """
     buttons: list[dict[str, Any]] = []
+    extra_note = ""
     if service_group == "qa":
         title = "เลือกโหมดถามคำถาม"
+        extra_note = "✨ โหมดเจาะลึก 49 เครดิต วิเคราะห์ครบ 3 ศาสตร์ + แถมสิทธิ์ถามต่อยอดฟรี 1 ครั้ง"
         buttons = [
             {
                 "type": "button",
@@ -110,7 +112,7 @@ def build_service_confirm_flex(
                 "color": "#B58D3D",
                 "action": {
                     "type": "postback",
-                    "label": "เจาะลึก 3 ศาสตร์ + ถามต่อ 1 ครั้ง (49฿)",
+                    "label": "เจาะลึก 3 ศาสตร์ (49฿)",
                     "data": "action=start_service&service=deep_49",
                     "displayText": "เลือกถามเจาะลึก 3 ศาสตร์ (49 เครดิต)",
                 },
@@ -118,6 +120,7 @@ def build_service_confirm_flex(
         ]
     elif service_group == "dream_goodday":
         title = "ทำนายฝัน / เช็กวันดีส่วนบุคคล"
+        extra_note = "ทำนายฝันเชื่อมพื้นดวง (ไม่ใบ้หวย) หรือเช็กวันดี-วันระวังล่วงหน้า 14 วัน"
         buttons = [
             {
                 "type": "button",
@@ -125,7 +128,7 @@ def build_service_confirm_flex(
                 "color": "#1E293B",
                 "action": {
                     "type": "postback",
-                    "label": "🌙 ทำนายฝันเชื่อมพื้นดวง (29฿)",
+                    "label": "🌙 ทำนายฝัน (29 เครดิต)",
                     "data": "action=start_service&service=dream_29",
                     "displayText": "เลือกทำนายฝันเชื่อมพื้นดวง (29 เครดิต)",
                 },
@@ -136,7 +139,7 @@ def build_service_confirm_flex(
                 "color": "#B58D3D",
                 "action": {
                     "type": "postback",
-                    "label": "📅 เช็กวันดี-วันระวัง 14 วัน (29฿)",
+                    "label": "📅 เช็กวันดี 14 วัน (29฿)",
                     "data": "action=start_service&service=good_day_29",
                     "displayText": "เลือกเช็กวันดีส่วนบุคคล (29 เครดิต)",
                 },
@@ -144,6 +147,7 @@ def build_service_confirm_flex(
         ]
     else:  # report_199
         title = "รายงานเจาะลึกพื้นดวง & ดวงจรรายปี"
+        extra_note = "จัดทำรายงาน PDF เจาะลึก 3 ศาสตร์ 3 หน้าเต็ม (199 เครดิต)"
         buttons = [
             {
                 "type": "button",
@@ -151,7 +155,7 @@ def build_service_confirm_flex(
                 "color": "#B58D3D",
                 "action": {
                     "type": "postback",
-                    "label": "📜 ยืนยันออกรายงาน PDF (199 เครดิต)",
+                    "label": "📜 ออกรายงาน PDF (199฿)",
                     "data": "action=confirm_report_199",
                     "displayText": "ยืนยันออกรายงานเจาะลึก (199 เครดิต)",
                 },
@@ -162,8 +166,19 @@ def build_service_confirm_flex(
         {
             "type": "button",
             "style": "secondary",
-            "action": {"type": "uri", "label": "🔄 สลับเจ้าของดวง / เพิ่มดวงครอบครัว", "uri": f"{liff_url}#profiles"},
+            "action": {"type": "uri", "label": "🔄 สลับ / เพิ่มดวงครอบครัว", "uri": f"{liff_url}?tab=profiles"},
         }
+    )
+
+    body_contents: list[dict[str, Any]] = [
+        {"type": "text", "text": f"เครดิตคงเหลือของคุณ: {credit_balance} เครดิต", "size": "sm", "color": "#334155", "weight": "bold"},
+    ]
+    if extra_note:
+        body_contents.append(
+            {"type": "text", "text": extra_note, "size": "xs", "color": "#7C5E22", "weight": "bold", "wrap": True}
+        )
+    body_contents.append(
+        {"type": "text", "text": "กรุณาตรวจสอบชื่อเจ้าของดวงให้ถูกต้องก่อนเริ่มคำถามนะครับ", "size": "xs", "color": "#64748B", "wrap": True}
     )
 
     return {
@@ -186,10 +201,7 @@ def build_service_confirm_flex(
                 "layout": "vertical",
                 "backgroundColor": "#FAF7F0",
                 "spacing": "sm",
-                "contents": [
-                    {"type": "text", "text": f"เครดิตคงเหลือของคุณ: {credit_balance} เครดิต", "size": "sm", "color": "#334155", "weight": "bold"},
-                    {"type": "text", "text": "กรุณาตรวจสอบชื่อเจ้าของดวงให้ถูกต้องก่อนเริ่มคำถามนะครับ", "size": "xs", "color": "#64748B", "wrap": True},
-                ],
+                "contents": body_contents,
             },
             "footer": {
                 "type": "box",
@@ -208,7 +220,14 @@ def build_topup_packages_flex(
     liff_url: str,
 ) -> dict[str, Any]:
     pkg_buttons = []
+    short_bonus = {
+        "starter_49": "",
+        "popular_99": " (+6%)",
+        "deep_199": " (+8%)",
+        "value_399": " (+12%)",
+    }
     for pkg in TOPUP_PACKAGES.values():
+        bonus_tag = short_bonus.get(pkg.code, "")
         pkg_buttons.append(
             {
                 "type": "button",
@@ -216,7 +235,7 @@ def build_topup_packages_flex(
                 "color": "#0F172A" if pkg.code == "popular_99" else ("#B58D3D" if pkg.code == "deep_199" else None),
                 "action": {
                     "type": "postback",
-                    "label": f"{pkg.amount_thb:.0f}฿ → {pkg.credits} เครดิต ({pkg.bonus_label})"[:40],
+                    "label": f"{pkg.amount_thb:.0f}฿ → {pkg.credits} เครดิต{bonus_tag}",
                     "data": f"action=select_topup&package={pkg.code}",
                     "displayText": f"เลือกเติมแพ็กเกจ {pkg.amount_thb:.0f} บาท",
                 },
@@ -258,7 +277,7 @@ def build_topup_packages_flex(
                 "backgroundColor": "#FAF7F0",
                 "spacing": "sm",
                 "contents": pkg_buttons + [
-                    {"type": "button", "style": "link", "action": {"type": "uri", "label": "ดูสมุดประวัติเครดิต", "uri": f"{liff_url}#ledger"}}
+                    {"type": "button", "style": "link", "action": {"type": "uri", "label": "ดูสมุดประวัติเครดิต", "uri": f"{liff_url}?tab=ledger"}}
                 ],
             },
         },
@@ -346,7 +365,7 @@ def build_deep_report_ready_flex(
                         "type": "button",
                         "style": "primary",
                         "color": "#B58D3D",
-                        "action": {"type": "uri", "label": "📄 เปิดอ่าน / ดาวน์โหลดรายงาน PDF", "uri": pdf_url},
+                        "action": {"type": "uri", "label": "📄 เปิดอ่านรายงาน PDF", "uri": pdf_url},
                     }
                 ],
             },
