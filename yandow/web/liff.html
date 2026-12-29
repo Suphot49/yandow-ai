@@ -163,6 +163,14 @@
 <div class="container">
   <!-- TAB 1: PROFILES (Max 5 + Free Hook Card) -->
   <div id="sec-profiles" class="section active">
+    <div id="freeCardPreview" class="card" style="display:none; border:2px solid var(--gold);">
+      <div class="card-title" style="text-align:center;">✨ การ์ดสรุปพื้นดวง 3 ศาสตร์ของคุณ</div>
+      <img id="freeCardImg" src="" style="width:100%; border-radius:12px; border:1px solid #E2E8F0;" />
+      <a id="freeCardLink" href="#" target="_blank" class="btn btn-gold">💾 เปิดภาพขนาดเต็มเพื่อบันทึก/แชร์</a>
+      <div id="freeSummaryBox" style="display:none; margin-top:14px; padding:14px; background:#FAF7F0; border:1px solid #E5D9BF; border-left:4px solid #C8A24A; border-radius:10px; font-size:13.5px; line-height:1.65; white-space:pre-wrap; color:#1E293B;"></div>
+      <button type="button" class="btn btn-primary" onclick="switchTab('topup')" style="margin-top:12px;">💳 เติมเครดิตเพื่อถามเจาะลึกต่อ</button>
+    </div>
+
     <div class="card">
       <div class="card-title">📌 โปรไฟล์ดวงชะตาของคุณ (สูงสุด 5 ดวง)</div>
       <div id="profilesList" style="font-size:13px; color:#64748B;">กำลังโหลดข้อมูล...</div>
@@ -211,14 +219,6 @@
 
         <button type="submit" class="btn btn-primary">🔮 ผูกดวง 3 ศาสตร์</button>
       </form>
-    </div>
-
-    <div id="freeCardPreview" class="card" style="display:none;">
-      <div class="card-title" style="text-align:center;">✨ การ์ดสรุปพื้นดวง 3 ศาสตร์ของคุณ</div>
-      <img id="freeCardImg" src="" style="width:100%; border-radius:12px; border:1px solid #E2E8F0;" />
-      <a id="freeCardLink" href="#" target="_blank" class="btn btn-gold">💾 เปิดภาพขนาดเต็มเพื่อบันทึก/แชร์</a>
-      <div id="freeSummaryBox" style="display:none; margin-top:14px; padding:14px; background:#FAF7F0; border:1px solid #E5D9BF; border-left:4px solid #C8A24A; border-radius:10px; font-size:13.5px; line-height:1.65; white-space:pre-wrap; color:#1E293B;"></div>
-      <button type="button" class="btn btn-primary" onclick="switchTab('topup')" style="margin-top:12px;">💳 เติมเครดิตเพื่อถามเจาะลึกต่อ</button>
     </div>
   </div>
 
@@ -391,7 +391,10 @@
             ${p.lunar_display_th} • รหัส 7 ตัว: <strong>${p.seven_code}</strong>
             ${p.lagna_sign ? ` • ลัคนา${p.lagna_sign}` : ' • ไม่ระบุเวลาเกิด'}
           </div>
-          ${p.free_card_url ? `<a href="${p.free_card_url}" target="_blank" style="display:inline-block; margin-top:6px; font-size:12.5px; color:#9A721E; font-weight:700;">🖼 ดูการ์ดพื้นดวงฟรี</a>` : ''}
+          <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:6px;">
+            ${p.free_card_url ? `<a href="${p.free_card_url}" target="_blank" style="font-size:12.5px; color:#9A721E; font-weight:700;">🖼 ดูการ์ดพื้นดวงฟรี</a>` : ''}
+            ${p.free_summary_text ? `<a href="javascript:void(0)" onclick="showSavedFreeHook('${p.id}')" style="font-size:12.5px; color:#0F172A; font-weight:700;">✨ อ่านสรุปพื้นดวง + คำถามแนะนำ</a>` : ''}
+          </div>
         </div>
       `;
     }).join('');
@@ -399,6 +402,28 @@
     histSel.innerHTML = meData.profiles.map(p =>
       `<option value="${p.id}" ${p.id===meData.active_profile_id?'selected':''}>${p.label}</option>`
     ).join('');
+  }
+
+  function showFreeHookCard(cardUrl, summaryText) {
+    if (cardUrl) {
+      document.getElementById('freeCardImg').src = cardUrl + '?t=' + Date.now();
+      document.getElementById('freeCardLink').href = cardUrl;
+    }
+    const sumEl = document.getElementById('freeSummaryBox');
+    if (summaryText) {
+      sumEl.textContent = summaryText;
+      sumEl.style.display = 'block';
+    } else {
+      sumEl.style.display = 'none';
+    }
+    document.getElementById('freeCardPreview').style.display = 'block';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function showSavedFreeHook(profileId) {
+    if (!meData || !meData.profiles) return;
+    const prof = meData.profiles.find(p => p.id === profileId);
+    if (prof) showFreeHookCard(prof.free_card_url, prof.free_summary_text);
   }
 
   async function activateProfile(id) {
@@ -429,16 +454,7 @@
       });
       showToast(`ผูกดวง '${res.label}' เรียบร้อยแล้วครับ`);
       if (res.free_card_url) {
-        document.getElementById('freeCardImg').src = res.free_card_url + '?t=' + Date.now();
-        document.getElementById('freeCardLink').href = res.free_card_url;
-        const sumEl = document.getElementById('freeSummaryBox');
-        if (res.free_summary_text) {
-          sumEl.textContent = res.free_summary_text;
-          sumEl.style.display = 'block';
-        } else {
-          sumEl.style.display = 'none';
-        }
-        document.getElementById('freeCardPreview').style.display = 'block';
+        showFreeHookCard(res.free_card_url, res.free_summary_text);
       }
       e.target.reset();
       await loadMe();

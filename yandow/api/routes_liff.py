@@ -94,6 +94,23 @@ def get_me(
         credit_status = get_effective_credit_status(s, user.id)
         profiles = list_profiles(s, user.id)
 
+        primary_free_summary = None
+        if user.free_hook_used:
+            primary_prof = next((p for p in profiles if p.is_primary), None)
+            if primary_prof is not None:
+                first_msg = s.execute(
+                    select(ChatMessage)
+                    .where(
+                        ChatMessage.user_id == user.id,
+                        ChatMessage.profile_id == primary_prof.id,
+                        ChatMessage.role == "assistant",
+                    )
+                    .order_by(ChatMessage.created_at.asc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                if first_msg is not None:
+                    primary_free_summary = first_msg.content
+
         return {
             "user_id": user.id,
             "line_user_id": user.line_user_id,
@@ -122,6 +139,11 @@ def get_me(
                     "has_free_card": bool(p.is_primary and user.free_hook_used),
                     "free_card_url": (
                         container.asset_storage.get_url(f"cards/{p.id}.png")
+                        if (p.is_primary and user.free_hook_used)
+                        else None
+                    ),
+                    "free_summary_text": (
+                        primary_free_summary
                         if (p.is_primary and user.free_hook_used)
                         else None
                     ),
@@ -226,6 +248,23 @@ def api_create_profile(
             )
             mark_free_hook_used(s, user.id)
             claimed_free_hook = True
+
+            # Push both the Free Hook Card PNG and AI Summary + 3 Suggested Questions into LINE chat (1x per new user)
+            if container.line_client is not None and free_card_url and free_summary_text:
+                try:
+                    push_msgs = []
+                    if free_card_url.startswith("https://"):
+                        push_msgs.append(
+                            {
+                                "type": "image",
+                                "originalContentUrl": free_card_url,
+                                "previewImageUrl": free_card_url,
+                            }
+                        )
+                    push_msgs.append({"type": "text", "text": free_summary_text[:4900]})
+                    container.line_client.push_messages(line_user_id, push_msgs)
+                except Exception:
+                    pass
 
         return {
             "profile_id": profile.id,

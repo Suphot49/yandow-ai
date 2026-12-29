@@ -35,7 +35,13 @@ def get_database_url(database_url: Optional[str] = None) -> str:
 
 def create_db_engine(database_url: Optional[str] = None) -> Engine:
     url = get_database_url(database_url)
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    if url.startswith("sqlite"):
+        connect_args: dict = {"check_same_thread": False}
+    elif url.startswith("postgresql+psycopg://"):
+        # Disable server-side prepared statements for Supabase Transaction Pooler (PgBouncer :6543)
+        connect_args = {"prepare_threshold": None}
+    else:
+        connect_args = {}
     engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True)
 
     # Enforce foreign key cascades on SQLite so local dev matches PostgreSQL behavior
