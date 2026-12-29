@@ -47,7 +47,7 @@ async def line_webhook(
                 slip_verifier=container.slip_verifier,
                 line_client=container.line_client,
                 public_base_url=container.public_base_url,
-                assets_dir=container.assets_dir,
+                asset_storage=container.asset_storage,
             )
             all_replies.append(replies)
 

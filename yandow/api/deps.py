@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from yandow.ai import GeminiService
 from yandow.line_bot.client import LineMessagingClient
 from yandow.payment import EasySlipAdapter, SlipVerifier
+from yandow.storage import AssetStorage
 
 
 @dataclass
@@ -26,6 +27,7 @@ class AppContainer:
     line_client: Optional[LineMessagingClient]
     public_base_url: str
     assets_dir: Path
+    asset_storage: AssetStorage
     admin_api_key: str
     line_channel_secret: str
     liff_id: str

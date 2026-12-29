@@ -14,6 +14,7 @@ Orchestrates:
 from __future__ import annotations
 
 import datetime
+import tempfile
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs
@@ -53,9 +54,10 @@ from yandow.payment import (
     create_topup_order,
     get_service_cost,
     process_slip_submission,
-    save_promptpay_qr_png,
+    render_promptpay_qr_png_bytes,
 )
 from yandow.renderer import export_deep_report_pdf
+from yandow.storage import AssetStorage
 
 
 def _reset_state(user) -> None:
@@ -78,7 +80,7 @@ def handle_line_event(
     slip_verifier: SlipVerifier,
     line_client: Optional[LineMessagingClient],
     public_base_url: str,
-    assets_dir: Path,
+    asset_storage: AssetStorage,
 ) -> list[dict[str, Any]]:
     """
     Process a single LINE webhook event and return the list of LINE reply messages.
@@ -112,7 +114,7 @@ def handle_line_event(
             ai_service=ai_service,
             base_url=base_url,
             liff_url=liff_url,
-            assets_dir=assets_dir,
+            asset_storage=asset_storage,
         )
 
     elif event_type == "message":
@@ -147,7 +149,7 @@ def handle_line_event(
                 ai_service=ai_service,
                 base_url=base_url,
                 liff_url=liff_url,
-                assets_dir=assets_dir,
+                asset_storage=asset_storage,
             )
 
     if replies and reply_token and line_client is not None:
@@ -164,7 +166,7 @@ def _handle_postback(
     ai_service: GeminiService,
     base_url: str,
     liff_url: str,
-    assets_dir: Path,
+    asset_storage: AssetStorage,
 ) -> list[dict[str, Any]]:
     credit_status = get_effective_credit_status(session, user.id)
     bal = credit_status["credit_balance"]
@@ -189,8 +191,8 @@ def _handle_postback(
             return [text_message("ไม่พบแพ็กเกจเครดิตที่เลือกครับ")]
 
         qr_rel = f"qr/{order.id}.png"
-        save_promptpay_qr_png(order.promptpay_payload, assets_dir / qr_rel)
-        qr_url = f"{base_url}/assets/{qr_rel}"
+        qr_bytes = render_promptpay_qr_png_bytes(order.promptpay_payload)
+        qr_url = asset_storage.save_bytes(qr_rel, qr_bytes, "image/png")
         snap = order.receiver_snapshot_json
         return [
             build_promptpay_qr_flex(
@@ -281,7 +283,7 @@ def _handle_postback(
             ai_service=ai_service,
             base_url=base_url,
             liff_url=liff_url,
-            assets_dir=assets_dir,
+            asset_storage=asset_storage,
         )
 
     if action == "cancel":
@@ -298,7 +300,7 @@ def _handle_text_message(
     ai_service: GeminiService,
     base_url: str,
     liff_url: str,
-    assets_dir: Path,
+    asset_storage: AssetStorage,
 ) -> list[dict[str, Any]]:
     # 1. Explicit cancel command
     if text in ("ยกเลิก", "cancel"):
@@ -410,7 +412,7 @@ def _handle_text_message(
                 ai_service=ai_service,
                 base_url=base_url,
                 liff_url=liff_url,
-                assets_dir=assets_dir,
+                asset_storage=asset_storage,
             )
 
     if "สลับดวง" in text:
@@ -442,7 +444,7 @@ def _execute_deep_report_199(
     ai_service: GeminiService,
     base_url: str,
     liff_url: str,
-    assets_dir: Path,
+    asset_storage: AssetStorage,
 ) -> list[dict[str, Any]]:
     cost = get_service_cost("report_199")
     bal = get_effective_credit_status(session, user.id)["credit_balance"]
@@ -471,8 +473,10 @@ def _execute_deep_report_199(
     consultation = create_consultation(session, user.id, profile.id, "report_199", cost)
 
     pdf_rel = f"reports/{consultation.id}.pdf"
-    export_deep_report_pdf(full_ctx, ai_res.parsed_json, assets_dir / pdf_rel)
-    pdf_url = f"{base_url}/assets/{pdf_rel}"
+    with tempfile.TemporaryDirectory(prefix="yandow_pdf_") as tmpdir:
+        tmp_pdf = Path(tmpdir) / "report.pdf"
+        export_deep_report_pdf(full_ctx, ai_res.parsed_json, tmp_pdf)
+        pdf_url = asset_storage.save_file(pdf_rel, tmp_pdf, "application/pdf")
 
     target_year_be = datetime.date.today().year + 543
     save_report_record(

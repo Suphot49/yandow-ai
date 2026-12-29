@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import tempfile
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -23,6 +25,7 @@ from yandow.db.repository import (
     get_effective_credit_status,
     get_or_create_user,
     list_profiles,
+    log_chat_turn,
     mark_free_hook_used,
     record_pdpa_consent,
     switch_active_profile,
@@ -36,7 +39,7 @@ from yandow.payment import (
     TOPUP_PACKAGES,
     create_topup_order,
     process_slip_submission,
-    save_promptpay_qr_png,
+    render_promptpay_qr_png_bytes,
 )
 from yandow.renderer import export_free_hook_card_png
 
@@ -116,10 +119,10 @@ def get_me(
                         if p.natal_chart_json["thai_zodiac"]["lagna_available"]
                         else None
                     ),
-                    "has_free_card": (container.assets_dir / "cards" / f"{p.id}.png").exists(),
+                    "has_free_card": bool(p.is_primary and user.free_hook_used),
                     "free_card_url": (
-                        f"{container.public_base_url.rstrip('/')}/assets/cards/{p.id}.png"
-                        if (container.assets_dir / "cards" / f"{p.id}.png").exists()
+                        container.asset_storage.get_url(f"cards/{p.id}.png")
+                        if (p.is_primary and user.free_hook_used)
                         else None
                     ),
                 }
@@ -171,14 +174,58 @@ def api_create_profile(
             raise HTTPException(status_code=400, detail=str(exc))
 
         free_card_url = None
+        free_summary_text = None
         claimed_free_hook = False
         if can_claim_free_hook(s, user.id, profile.id):
             full_ctx = build_full_reading_context(profile.natal_chart_json)
             card_rel = f"cards/{profile.id}.png"
-            export_free_hook_card_png(full_ctx, container.assets_dir / card_rel)
+            with tempfile.TemporaryDirectory(prefix="yandow_card_") as tmpdir:
+                tmp_png = Path(tmpdir) / "card.png"
+                export_free_hook_card_png(full_ctx, tmp_png)
+                free_card_url = container.asset_storage.save_file(
+                    card_rel, tmp_png, "image/png"
+                )
+
+            # Generate polite AI Free Hook summary + 3 in-scope suggested questions
+            model_used = "fallback"
+            tokens_in = 0
+            tokens_out = 0
+            try:
+                ai_res = container.ai_service.generate_reading(
+                    full_context=full_ctx,
+                    service_type="free_hook",
+                )
+                free_summary_text = ai_res.text
+                model_used = ai_res.model_used
+                tokens_in = ai_res.tokens_in
+                tokens_out = ai_res.tokens_out
+            except Exception:
+                conv = full_ctx["convergence_signals"]
+                lunar_th = profile.natal_chart_json["astrological_date_resolution"]["lunar_display_th"]
+                seven_code = profile.natal_chart_json["seven_numbers"]["code_display"]
+                free_summary_text = (
+                    f"📌 ผลการวิเคราะห์สำหรับ: {profile.label}\n\n"
+                    f"ผู้ช่วยญาณดาวผูกดวง 3 ศาสตร์ให้เรียบร้อยแล้วครับ ({lunar_th} • รหัสเลข 7 ตัว {seven_code})\n"
+                    f"ภาพรวมจังหวะชีวิตช่วงนี้: {conv['overall_momentum']}\n\n"
+                    "✨ ประเด็นที่อาจอยากลองถามต่อ\n"
+                    "• ทิศทางการงานและโอกาสเติบโตในช่วง 6 เดือนข้างหน้าควรเน้นเรื่องใด?\n"
+                    "• จังหวะการเงินและวิธีวางแผนเก็บออมที่เหมาะกับพื้นดวงนี้คืออะไร?\n"
+                    "• ช่วง 14 วันข้างหน้ามีวันดี (ฤกษ์สะดวก) วันไหนเหมาะกับการเริ่มต้นหรือเจรจางาน?"
+                )
+
+            log_chat_turn(
+                session=s,
+                user_id=user.id,
+                profile_id=profile.id,
+                consultation_id=None,
+                user_text=f"ผูกดวง 3 ศาสตร์ฟรี ({profile.label})",
+                assistant_text=free_summary_text,
+                model_used=model_used,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+            )
             mark_free_hook_used(s, user.id)
             claimed_free_hook = True
-            free_card_url = f"{container.public_base_url.rstrip('/')}/assets/{card_rel}"
 
         return {
             "profile_id": profile.id,
@@ -186,6 +233,7 @@ def api_create_profile(
             "is_primary": profile.is_primary,
             "claimed_free_hook": claimed_free_hook,
             "free_card_url": free_card_url,
+            "free_summary_text": free_summary_text,
             "lunar_display_th": profile.natal_chart_json["astrological_date_resolution"]["lunar_display_th"],
             "seven_code": profile.natal_chart_json["seven_numbers"]["code_display"],
         }
@@ -235,6 +283,7 @@ def api_delete_profile(
             delete_profile(s, user.id, profile_id)
         except DomainError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
+        container.asset_storage.delete(f"cards/{profile_id}.png")
         return {"deleted": True}
 
 
@@ -254,8 +303,8 @@ def api_create_topup_order(
             raise HTTPException(status_code=400, detail=str(exc))
 
         qr_rel = f"qr/{order.id}.png"
-        save_promptpay_qr_png(order.promptpay_payload, container.assets_dir / qr_rel)
-        qr_url = f"{container.public_base_url.rstrip('/')}/assets/{qr_rel}"
+        qr_bytes = render_promptpay_qr_png_bytes(order.promptpay_payload)
+        qr_url = container.asset_storage.save_bytes(qr_rel, qr_bytes, "image/png")
         snap = order.receiver_snapshot_json
 
         return {
@@ -347,7 +396,7 @@ def api_get_history(
                 {
                     "id": r.id,
                     "target_year_be": r.target_year_be,
-                    "pdf_url": f"{base}/assets/{r.pdf_storage_path}",
+                    "pdf_url": container.asset_storage.get_url(r.pdf_storage_path),
                     "created_at": r.created_at.isoformat(),
                 }
                 for r in reps

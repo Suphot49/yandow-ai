@@ -99,6 +99,8 @@ def test_prompt_builder_enforces_profile_owner_and_memory_injection():
     )
     assert "ผู้ช่วยญาณดาว" in bundle["system_instruction"]
     assert "คุณบี (แฟน)" in bundle["system_instruction"]
+    assert "ประเด็นที่อาจอยากลองถามต่อ" in bundle["system_instruction"]
+    assert "ห้ามเสนอคำถามเรื่องหวย" in bundle["system_instruction"]
     assert "สายวิเคราะห์ข้อมูล" in bundle["user_prompt"]
     assert "เดือนก่อนเคยถามเรื่องฝึกงาน" in bundle["user_prompt"]
 
@@ -184,7 +186,7 @@ def test_two_layer_memory_updater_and_fallback():
         assert "flash" in model_name
         return "- [2026-12-28] วางแผนเรียนต่อ ป.โท การตลาดในปีหน้า", 200, 40
 
-    svc = GeminiService(flash_model="gemini-2.5-flash", custom_caller=fake_flash)
+    svc = GeminiService(flash_model="gemini-3.5-flash-lite", custom_caller=fake_flash)
     mem2 = update_profile_memory(
         ai_service=svc,
         profile_label="คุณบี (แฟน)",
@@ -194,3 +196,24 @@ def test_two_layer_memory_updater_and_fallback():
         interaction_date="2026-12-28",
     )
     assert "ป.โท การตลาด" in mem2
+
+
+def test_pro_tier_graceful_fallback_to_flash_on_503():
+    attempted = []
+
+    def flaky_caller(model_name: str, sys_inst: str, user_prompt: str, expect_json: bool):
+        attempted.append(model_name)
+        if model_name == "gemini-3.6-flash":
+            raise RuntimeError("503 UNAVAILABLE: high demand")
+        return "คำตอบสำรองจากรุ่น Flash ที่ยังแม่นยำและสุภาพครับ", 400, 120
+
+    svc = GeminiService(
+        flash_model="gemini-3.5-flash-lite",
+        pro_model="gemini-3.6-flash",
+        custom_caller=flaky_caller,
+    )
+    ctx = _sample_context(birth_time_known=False)
+    res = svc.generate_reading(ctx, "deep_49", "ปีหน้าเรื่องการงานเป็นอย่างไรบ้างครับ")
+    assert attempted == ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert res.model_used == "gemini-3.5-flash-lite"
+    assert res.text.startswith("📌 ผลการวิเคราะห์สำหรับ: คุณบี (แฟน)")

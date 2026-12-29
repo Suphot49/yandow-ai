@@ -14,6 +14,7 @@ Serves in a single Cloud Run container:
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -30,6 +31,7 @@ from yandow.api.routes_line import router as line_router
 from yandow.db import create_db_engine, create_session_factory, init_db
 from yandow.line_bot.client import LineMessagingClient
 from yandow.payment import SlipVerifier
+from yandow.storage import AssetStorage, build_asset_storage
 
 load_dotenv()
 
@@ -43,6 +45,7 @@ def create_app(
     slip_verifier: Optional[SlipVerifier] = None,
     line_client: Optional[LineMessagingClient] = None,
     assets_dir: Optional[Path] = None,
+    asset_storage: Optional[AssetStorage] = None,
     public_base_url: Optional[str] = None,
     admin_api_key: Optional[str] = None,
     line_channel_secret: Optional[str] = None,
@@ -61,13 +64,20 @@ def create_app(
     if resolved_line_client is None and os.getenv("LINE_CHANNEL_ACCESS_TOKEN"):
         resolved_line_client = LineMessagingClient()
 
+    resolved_public_base = public_base_url or os.getenv("PUBLIC_BASE_URL", "http://localhost:8000")
+    resolved_storage = asset_storage or build_asset_storage(
+        assets_dir=resolved_assets,
+        public_base_url=resolved_public_base,
+    )
+
     container = AppContainer(
         session_factory=sf,
         ai_service=ai_service or GeminiService(),
         slip_verifier=slip_verifier or build_default_slip_verifier(),
         line_client=resolved_line_client,
-        public_base_url=public_base_url or os.getenv("PUBLIC_BASE_URL", "http://localhost:8000"),
+        public_base_url=resolved_public_base,
         assets_dir=resolved_assets,
+        asset_storage=resolved_storage,
         admin_api_key=admin_api_key if admin_api_key is not None else os.getenv("ADMIN_API_KEY", "dev-admin-key"),
         line_channel_secret=line_channel_secret if line_channel_secret is not None else os.getenv("LINE_CHANNEL_SECRET", ""),
         liff_id=liff_id if liff_id is not None else os.getenv("LIFF_ID", ""),
@@ -106,4 +116,5 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app() if "pytest" not in sys.modules else None
+

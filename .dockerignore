@@ -1,0 +1,21 @@
+# Keep Cloud Build upload tiny (~6 MB) and NEVER bake secrets or reference books into Docker image
+.git/
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.env
+.env.*
+!.env.example
+tests/
+calendar_data/
+ตำรา/
+*.m4a
+*.exe
+*.winmd
+*.jpg
+แนวทางตอบคำถาม.md
+yandow/data/yandow_dev.sqlite
+yandow/data/generated_assets/

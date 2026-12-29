@@ -213,10 +213,12 @@
       </form>
     </div>
 
-    <div id="freeCardPreview" class="card" style="display:none; text-align:center;">
-      <div class="card-title">✨ การ์ดสรุปพื้นดวง 3 ศาสตร์ของคุณ</div>
+    <div id="freeCardPreview" class="card" style="display:none;">
+      <div class="card-title" style="text-align:center;">✨ การ์ดสรุปพื้นดวง 3 ศาสตร์ของคุณ</div>
       <img id="freeCardImg" src="" style="width:100%; border-radius:12px; border:1px solid #E2E8F0;" />
       <a id="freeCardLink" href="#" target="_blank" class="btn btn-gold">💾 เปิดภาพขนาดเต็มเพื่อบันทึก/แชร์</a>
+      <div id="freeSummaryBox" style="display:none; margin-top:14px; padding:14px; background:#FAF7F0; border:1px solid #E5D9BF; border-left:4px solid #C8A24A; border-radius:10px; font-size:13.5px; line-height:1.65; white-space:pre-wrap; color:#1E293B;"></div>
+      <button type="button" class="btn btn-primary" onclick="switchTab('topup')" style="margin-top:12px;">💳 เติมเครดิตเพื่อถามเจาะลึกต่อ</button>
     </div>
   </div>
 
@@ -423,6 +425,13 @@
       if (res.free_card_url) {
         document.getElementById('freeCardImg').src = res.free_card_url + '?t=' + Date.now();
         document.getElementById('freeCardLink').href = res.free_card_url;
+        const sumEl = document.getElementById('freeSummaryBox');
+        if (res.free_summary_text) {
+          sumEl.textContent = res.free_summary_text;
+          sumEl.style.display = 'block';
+        } else {
+          sumEl.style.display = 'none';
+        }
         document.getElementById('freeCardPreview').style.display = 'block';
       }
       e.target.reset();

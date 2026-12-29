@@ -14,8 +14,8 @@ from typing import Any, Callable, Optional
 from yandow.knowledge.guardrails import evaluate_user_input
 from yandow.knowledge.prompts import build_reading_prompt
 
-DEFAULT_FLASH_MODEL = os.getenv("YANDOW_MODEL_FLASH", "gemini-2.5-flash")
-DEFAULT_PRO_MODEL = os.getenv("YANDOW_MODEL_PRO", "gemini-2.5-pro")
+DEFAULT_FLASH_MODEL = os.getenv("YANDOW_MODEL_FLASH", "gemini-3.5-flash-lite")
+DEFAULT_PRO_MODEL = os.getenv("YANDOW_MODEL_PRO", "gemini-3.6-flash")
 
 # Cost-optimized Model Tiering per service
 MODEL_TIER_BY_SERVICE: dict[str, str] = {
@@ -86,8 +86,15 @@ class GeminiService:
                     "or pass `custom_caller` for offline testing."
                 )
             from google import genai
+            from google.genai import types
 
-            self._client = genai.Client(api_key=self.api_key)
+            self._client = genai.Client(
+                api_key=self.api_key,
+                http_options=types.HttpOptions(
+                    timeout=25_000,
+                    retry_options=types.HttpRetryOptions(attempts=2),
+                ),
+            )
         return self._client
 
     def call_model(
@@ -172,12 +179,31 @@ class GeminiService:
 
         model_name = self.resolve_model_name(service_type)
         expect_json = service_type == "report_199"
-        raw_text, tokens_in, tokens_out = self.call_model(
-            model_name=model_name,
-            system_instruction=prompt_bundle["system_instruction"],
-            user_prompt=prompt_bundle["user_prompt"],
-            expect_json=expect_json,
-        )
+        actual_model = model_name
+        try:
+            raw_text, tokens_in, tokens_out = self.call_model(
+                model_name=model_name,
+                system_instruction=prompt_bundle["system_instruction"],
+                user_prompt=prompt_bundle["user_prompt"],
+                expect_json=expect_json,
+            )
+        except Exception as exc:
+            # Graceful fallback from Pro tier -> Flash tier on transient 503/504/429 spikes
+            err_str = str(exc)
+            is_transient = any(
+                code in err_str
+                for code in ("503", "504", "429", "UNAVAILABLE", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED")
+            )
+            if is_transient and model_name != self.flash_model:
+                actual_model = self.flash_model
+                raw_text, tokens_in, tokens_out = self.call_model(
+                    model_name=self.flash_model,
+                    system_instruction=prompt_bundle["system_instruction"],
+                    user_prompt=prompt_bundle["user_prompt"],
+                    expect_json=expect_json,
+                )
+            else:
+                raise
 
         profile_label = full_context["profile_label"]
         parsed_json: Optional[dict[str, Any]] = None
@@ -200,7 +226,7 @@ class GeminiService:
 
         return AIResponse(
             text=final_text,
-            model_used=model_name,
+            model_used=actual_model,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             guardrail_blocked=False,

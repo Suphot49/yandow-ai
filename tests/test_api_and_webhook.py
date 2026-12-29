@@ -20,6 +20,7 @@ from tests.test_renderer import SAMPLE_REPORT_CONTENT
 from yandow.ai import GeminiService
 from yandow.api.app import create_app
 from yandow.payment import SlipVerificationResult, SlipVerifier, VerifiedSlipData
+from yandow.storage import LocalAssetStorage, SupabaseAssetStorage, build_asset_storage
 
 LINE_SECRET = "test_line_channel_secret_123"
 ADMIN_KEY = "test_admin_secret_456"
@@ -65,12 +66,14 @@ def e2e_env(tmp_path):
         return "จากผังดวง 3 ศาสตร์ ช่วงนี้เป็นจังหวะดีในการวางรากฐานงานและรับแรงสนับสนุนจากผู้ใหญ่ครับ", 450, 150
 
     slip_mock = MockEasySlip()
+    assets_dir = tmp_path / "assets"
     app = create_app(
         database_url=f"sqlite:///{tmp_path / 'e2e.sqlite'}",
         ai_service=GeminiService(custom_caller=fake_gemini),
         slip_verifier=slip_mock,
         line_client=None,
-        assets_dir=tmp_path / "assets",
+        assets_dir=assets_dir,
+        asset_storage=LocalAssetStorage(assets_dir, "http://testserver"),
         public_base_url="http://testserver",
         admin_api_key=ADMIN_KEY,
         line_channel_secret=LINE_SECRET,
@@ -147,6 +150,8 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
     profile_id = prof_data["profile_id"]
     assert prof_data["claimed_free_hook"] is True
     assert prof_data["free_card_url"] is not None
+    assert prof_data["free_summary_text"] is not None
+    assert prof_data["free_summary_text"].startswith("📌 ผลการวิเคราะห์สำหรับ: ดวงของฉัน")
 
     # Verify Free Hook Card PNG is served cleanly via /assets/cards/...
     card_path = prof_data["free_card_url"].replace("http://testserver", "")
@@ -254,7 +259,7 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
 
     # 10. Verify History, Ledger, Admin Overview & PDPA History Deletion
     hist = client.get(f"/api/liff/history?profile_id={profile_id}", headers=liff_hdr).json()
-    assert len(hist["messages"]) == 6  # deep + followup + report (3 turns = 6 msgs)
+    assert len(hist["messages"]) == 8  # free_hook + deep + followup + report (4 turns = 8 msgs)
     assert len(hist["reports"]) == 1
 
     ov = client.get("/api/admin/overview", headers=admin_hdr).json()
@@ -264,4 +269,32 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
 
     del_resp = client.delete(f"/api/liff/profiles/{profile_id}/history", headers=liff_hdr)
     assert del_resp.status_code == 200
-    assert del_resp.json()["deleted_messages"] == 6
+    assert del_resp.json()["deleted_messages"] == 8
+
+
+def test_asset_storage_factory_and_supabase_url_format(tmp_path):
+    local_st = build_asset_storage(
+        assets_dir=tmp_path / "local_assets",
+        public_base_url="http://localhost:8000",
+        supabase_url="",
+        supabase_service_key="",
+    )
+    assert isinstance(local_st, LocalAssetStorage)
+    url = local_st.save_bytes("cards/test.png", b"png-data", "image/png")
+    assert url == "http://localhost:8000/assets/cards/test.png"
+    assert local_st.exists("cards/test.png") is True
+    local_st.delete("cards/test.png")
+    assert local_st.exists("cards/test.png") is False
+
+    sb_st = build_asset_storage(
+        assets_dir=tmp_path / "local_assets",
+        public_base_url="http://localhost:8000",
+        supabase_url="https://qqgvjssowtayqapxnufp.supabase.co",
+        supabase_service_key="sb_secret_dummy",
+        bucket="yandow-assets",
+    )
+    assert isinstance(sb_st, SupabaseAssetStorage)
+    assert (
+        sb_st.get_url("reports/abc.pdf")
+        == "https://qqgvjssowtayqapxnufp.supabase.co/storage/v1/object/public/yandow-assets/reports/abc.pdf"
+    )
