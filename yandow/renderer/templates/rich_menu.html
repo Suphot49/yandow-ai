@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<style>
+  @page { margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 2500px;
+    height: 1686px;
+    overflow: hidden;
+    font-family: 'Leelawadee UI', 'Noto Sans Thai', 'Tlwg Typo', 'Tahoma', sans-serif;
+    background: #080E21;
+    color: #FAF7F0;
+  }
+
+  .canvas {
+    position: relative;
+    width: 2500px;
+    height: 1686px;
+    background:
+      radial-gradient(ellipse 900px 680px at 50% 48%, rgba(212, 175, 55, 0.14), transparent 72%),
+      radial-gradient(circle 620px at 14% 18%, rgba(56, 87, 168, 0.24), transparent 68%),
+      radial-gradient(circle 620px at 86% 84%, rgba(56, 87, 168, 0.22), transparent 68%),
+      linear-gradient(155deg, #070C1C 0%, #0E1733 52%, #080D1F 100%);
+    overflow: hidden;
+  }
+
+  /* Subtle celestial background geometry */
+  .bg-decor {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Outer golden border frame */
+  .outer-frame {
+    position: absolute;
+    inset: 14px;
+    border: 3px solid rgba(212, 175, 55, 0.42);
+    border-radius: 18px;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  /* Exact 3 x 2 tap-area grid matching LINE Rich Menu bounds (833 / 834 / 833 x 843 / 843) */
+  .grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 833px 834px 833px;
+    grid-template-rows: 843px 843px;
+    width: 2500px;
+    height: 1686px;
+  }
+
+  .cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 46px 40px;
+    text-align: center;
+  }
+
+  /* Hairline gold grid dividers */
+  .cell-r1c1 { border-right: 2px solid rgba(212, 175, 55, 0.34); border-bottom: 2px solid rgba(212, 175, 55, 0.34); }
+  .cell-r1c2 { border-right: 2px solid rgba(212, 175, 55, 0.34); border-bottom: 2px solid rgba(212, 175, 55, 0.34); }
+  .cell-r1c3 { border-bottom: 2px solid rgba(212, 175, 55, 0.34); }
+  .cell-r2c1 { border-right: 2px solid rgba(212, 175, 55, 0.34); }
+  .cell-r2c2 { border-right: 2px solid rgba(212, 175, 55, 0.34); }
+
+  /* Subtle hero highlight for top-left Ask AI and top-center Deep Report */
+  .cell-featured {
+    background: radial-gradient(circle 420px at 50% 42%, rgba(212, 175, 55, 0.13), transparent 72%);
+  }
+
+  .icon-medallion {
+    width: 204px;
+    height: 204px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, rgba(245, 225, 164, 0.18), rgba(15, 23, 42, 0.72));
+    border: 4px solid rgba(212, 175, 55, 0.78);
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.42),
+      inset 0 0 26px rgba(245, 225, 164, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 34px;
+  }
+
+  .cell-featured .icon-medallion {
+    background: linear-gradient(145deg, rgba(245, 225, 164, 0.28), rgba(181, 141, 61, 0.22));
+    border-color: #F5E1A4;
+    box-shadow:
+      0 0 44px rgba(212, 175, 55, 0.30),
+      0 14px 36px rgba(0, 0, 0, 0.45),
+      inset 0 0 30px rgba(245, 225, 164, 0.25);
+  }
+
+  .title {
+    font-size: 74px;
+    font-weight: 700;
+    color: #F7E7B4;
+    letter-spacing: 0.6px;
+    line-height: 1.18;
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  }
+
+  .subtitle {
+    margin-top: 16px;
+    font-size: 40px;
+    font-weight: 400;
+    color: #D6DFEE;
+    line-height: 1.3;
+  }
+
+  .pill {
+    margin-top: 30px;
+    display: inline-block;
+    padding: 12px 38px;
+    border-radius: 999px;
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    border: 2.5px solid rgba(212, 175, 55, 0.65);
+    background: rgba(212, 175, 55, 0.14);
+    color: #F8E8B8;
+  }
+
+  .pill-gold {
+    background: linear-gradient(90deg, #D4AF37, #F2D785);
+    color: #0B1228;
+    border-color: #F7E7B4;
+    box-shadow: 0 6px 20px rgba(212, 175, 55, 0.32);
+  }
+
+  /* Center intersection star ornaments */
+  .cross-star {
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    z-index: 6;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Subtle brand watermark at top center edge */
+  .brand-ribbon {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 8;
+    background: #0B1329;
+    border: 2px solid rgba(212, 175, 55, 0.55);
+    border-top: none;
+    border-radius: 0 0 22px 22px;
+    padding: 8px 42px 10px;
+    font-size: 28px;
+    font-weight: 700;
+    color: #F5E1A4;
+    letter-spacing: 3px;
+  }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <!-- Celestial SVG backdrop -->
+  <svg class="bg-decor" viewBox="0 0 2500 1686" xmlns="http://www.w3.org/2000/svg">
+    <g stroke="#D4AF37" fill="none" opacity="0.11">
+      <circle cx="1250" cy="843" r="680" stroke-width="2" />
+      <circle cx="1250" cy="843" r="520" stroke-width="1.5" stroke-dasharray="10 14" />
+      <circle cx="1250" cy="843" r="360" stroke-width="1.2" />
+      <circle cx="220" cy="180" r="240" stroke-width="1.5" stroke-dasharray="6 12" />
+      <circle cx="2280" cy="1500" r="260" stroke-width="1.5" stroke-dasharray="6 12" />
+    </g>
+    <!-- Twinkling stars -->
+    <g fill="#F5E1A4" opacity="0.38">
+      <circle cx="140" cy="120" r="4" /><circle cx="380" cy="90" r="3" />
+      <circle cx="720" cy="140" r="4" /><circle cx="960" cy="110" r="3" />
+      <circle cx="1540" cy="120" r="4" /><circle cx="1820" cy="95" r="3" />
+      <circle cx="2150" cy="150" r="4" /><circle cx="2380" cy="110" r="3" />
+      <circle cx="180" cy="1560" r="4" /><circle cx="660" cy="1590" r="3" />
+      <circle cx="1020" cy="1570" r="3" /><circle cx="1490" cy="1600" r="4" />
+      <circle cx="1950" cy="1560" r="3" /><circle cx="2340" cy="1580" r="4" />
+    </g>
+  </svg>
+
+  <div class="outer-frame"></div>
+  <div class="brand-ribbon">✦ ญาณดาว · YANDOW AI ✦</div>
+
+  <!-- Intersection gold stars -->
+  <svg class="cross-star" style="left:833px; top:843px;" viewBox="0 0 36 36">
+    <path d="M18 2 L21.5 14.5 L34 18 L21.5 21.5 L18 34 L14.5 21.5 L2 18 L14.5 14.5 Z" fill="#E6C66A"/>
+  </svg>
+  <svg class="cross-star" style="left:1667px; top:843px;" viewBox="0 0 36 36">
+    <path d="M18 2 L21.5 14.5 L34 18 L21.5 21.5 L18 34 L14.5 21.5 L2 18 L14.5 14.5 Z" fill="#E6C66A"/>
+  </svg>
+
+  <div class="grid">
+    <!-- Button 1: ถามดวง AI (Postback: action=menu_ask) -->
+    <div class="cell cell-r1c1 cell-featured">
+      <div class="icon-medallion">
+        <svg width="112" height="112" viewBox="0 0 64 64" fill="none" stroke="#F7E7B4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="32" cy="32" r="22" opacity="0.55" stroke-dasharray="4 4"/>
+          <path d="M32 6 L37 25 L56 30 L37 35 L32 54 L27 35 L8 30 L27 25 Z" fill="rgba(247,231,180,0.22)"/>
+          <circle cx="32" cy="30" r="4" fill="#F7E7B4"/>
+          <circle cx="51" cy="14" r="2.2" fill="#F7E7B4" stroke="none"/>
+          <circle cx="13" cy="48" r="2" fill="#F7E7B4" stroke="none"/>
+        </svg>
+      </div>
+      <div class="title">ถามดวง AI</div>
+      <div class="subtitle">วิเคราะห์ 3 ศาสตร์แท้</div>
+      <div class="pill pill-gold">29฿ / 49฿</div>
+    </div>
+
+    <!-- Button 2: รายงานเจาะลึก (Postback: action=menu_report) -->
+    <div class="cell cell-r1c2 cell-featured">
+      <div class="icon-medallion">
+        <svg width="110" height="110" viewBox="0 0 64 64" fill="none" stroke="#F7E7B4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 10 H42 L50 18 V54 H16 Z" fill="rgba(247,231,180,0.12)"/>
+          <path d="M42 10 V18 H50"/>
+          <circle cx="33" cy="31" r="8"/>
+          <path d="M33 21 V23 M33 39 V41 M23 31 H25 M41 31 H43"/>
+          <line x1="23" y1="46" x2="43" y2="46"/>
+        </svg>
+      </div>
+      <div class="title">รายงานเจาะลึก</div>
+      <div class="subtitle">พื้นดวง &amp; ดวงจรรายปี</div>
+      <div class="pill pill-gold">PDF 199฿</div>
+    </div>
+
+    <!-- Button 3: ฝัน & วันดี (Postback: action=menu_dream_goodday) -->
+    <div class="cell cell-r1c3">
+      <div class="icon-medallion">
+        <svg width="110" height="110" viewBox="0 0 64 64" fill="none" stroke="#F7E7B4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M38 12 A18 18 0 1 0 52 40 A14 14 0 1 1 38 12 Z" fill="rgba(247,231,180,0.18)"/>
+          <path d="M45 14 L47 20 L53 22 L47 24 L45 30 L43 24 L37 22 L43 20 Z" fill="#F7E7B4" stroke="none"/>
+          <circle cx="52" cy="32" r="2.2" fill="#F7E7B4" stroke="none"/>
+        </svg>
+      </div>
+      <div class="title">ฝัน &amp; วันดี</div>
+      <div class="subtitle">ทำนายฝัน · ฤกษ์สะดวก 14 วัน</div>
+      <div class="pill">29 เครดิต</div>
+    </div>
+
+    <!-- Button 4: เติมเครดิต (Postback: action=menu_topup) -->
+    <div class="cell cell-r2c1">
+      <div class="icon-medallion">
+        <svg width="110" height="110" viewBox="0 0 64 64" fill="none" stroke="#F7E7B4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="10" y="16" width="44" height="32" rx="6" fill="rgba(247,231,180,0.12)"/>
+          <line x1="10" y1="26" x2="54" y2="26"/>
+          <circle cx="42" cy="37" r="5" fill="rgba(247,231,180,0.28)"/>
+          <line x1="18" y1="37" x2="30" y2="37"/>
+        </svg>
+      </div>
+      <div class="title">เติมเครดิต</div>
+      <div class="subtitle">PromptPay QR ตรวจสลิปออโต้</div>
+      <div class="pill">เริ่มต้น 49฿</div>
+    </div>
+
+    <!-- Button 5: จัดการ / สลับดวง (URI: LIFF #profiles) -->
+    <div class="cell cell-r2c2">
+      <div class="icon-medallion">
+        <svg width="112" height="112" viewBox="0 0 64 64" fill="none" stroke="#F7E7B4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="25" cy="23" r="8" fill="rgba(247,231,180,0.16)"/>
+          <path d="M11 49 C11 39 17 34 25 34 C33 34 39 39 39 49"/>
+          <circle cx="44" cy="26" r="6"/>
+          <path d="M40 36 C46 36 52 40 53 49"/>
+        </svg>
+      </div>
+      <div class="title">จัดการดวงชะตา</div>
+      <div class="subtitle">ผูกดวงฟรี · สลับดวงครอบครัว</div>
+      <div class="pill">สูงสุด 5 ดวง</div>
+    </div>
+
+    <!-- Button 6: ประวัติ & รายงาน (URI: LIFF #history) -->
+    <div class="cell cell-r2c3">
+      <div class="icon-medallion">
+        <svg width="110" height="110" viewBox="0 0 64 64" fill="none" stroke="#F7E7B4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16 C19 14 27 15 32 20 C37 15 45 14 52 16 V48 C45 46 37 47 32 52 C27 47 19 46 12 48 Z" fill="rgba(247,231,180,0.12)"/>
+          <line x1="32" y1="20" x2="32" y2="52"/>
+          <line x1="18" y1="26" x2="26" y2="27"/>
+          <line x1="18" y1="34" x2="26" y2="35"/>
+          <line x1="38" y1="27" x2="46" y2="26"/>
+          <line x1="38" y1="35" x2="46" y2="34"/>
+        </svg>
+      </div>
+      <div class="title">ประวัติ &amp; สมุด</div>
+      <div class="subtitle">ประวัติแชท · PDF · เครดิต</div>
+      <div class="pill">เปิดดูย้อนหลัง</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

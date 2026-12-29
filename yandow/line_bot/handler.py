@@ -81,6 +81,7 @@ def handle_line_event(
     line_client: Optional[LineMessagingClient],
     public_base_url: str,
     asset_storage: AssetStorage,
+    liff_id: str = "",
 ) -> list[dict[str, Any]]:
     """
     Process a single LINE webhook event and return the list of LINE reply messages.
@@ -95,7 +96,7 @@ def handle_line_event(
         return []
 
     base_url = public_base_url.rstrip("/")
-    liff_url = f"{base_url}/liff"
+    liff_url = f"https://liff.line.me/{liff_id.strip()}" if liff_id and liff_id.strip() else f"{base_url}/liff"
     user = get_or_create_user(session, line_user_id)
     replies: list[dict[str, Any]] = []
 

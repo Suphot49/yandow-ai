@@ -48,6 +48,7 @@ async def line_webhook(
                 line_client=container.line_client,
                 public_base_url=container.public_base_url,
                 asset_storage=container.asset_storage,
+                liff_id=container.liff_id,
             )
             all_replies.append(replies)
 

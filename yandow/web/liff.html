@@ -337,6 +337,12 @@
           const prof = await liff.getProfile();
           lineUserId = prof.userId;
           displayName = prof.displayName;
+        } else if (
+          liff.isInClient() ||
+          !['localhost', '127.0.0.1'].includes(location.hostname)
+        ) {
+          liff.login({ redirectUri: location.href });
+          return;
         }
       } catch (e) { console.warn('LIFF fallback dev mode', e); }
     }
@@ -542,8 +548,9 @@
   (async function init() {
     await loadConfig();
     await loadMe();
-    const hash = location.hash.replace('#', '');
-    if (['profiles', 'topup', 'history', 'ledger'].includes(hash)) switchTab(hash);
+    const params = new URLSearchParams(location.search);
+    const tabParam = (params.get('tab') || location.hash.replace('#', '')).trim();
+    if (['profiles', 'topup', 'history', 'ledger'].includes(tabParam)) switchTab(tabParam);
   })();
 </script>
 </body>
