@@ -521,3 +521,118 @@ def test_profile_edit_2_free_then_29_credits_and_free_label_rename(e2e_env):
     assert r_ed3_ok.json()["credit_balance"] == 20
     assert r_ed3_ok.json()["birth_edit_count"] == 3
     assert r_ed3_ok.json()["free_edits_remaining"] == 0
+
+
+def test_3_layer_receptionist_faq_ai_and_admin_handoff_pause(tmp_path):
+    ai_calls: list[str] = []
+
+    def fake_gemini(model_name: str, sys_inst: str, user_prompt: str, expect_json: bool):
+        ai_calls.append(user_prompt)
+        if "แผนกต้อนรับ" in sys_inst:
+            if "ความรัก" in user_prompt:
+                return (
+                    json.dumps(
+                        {
+                            "intent": "fortune_question",
+                            "reply_th": "ยินดีวิเคราะห์เรื่องความรักจากผังดวง 3 ศาสตร์ให้ครับ รบกวนกดเลือกโหมดด้านล่างได้เลยครับ",
+                        },
+                        ensure_ascii=False,
+                    ),
+                    200,
+                    40,
+                )
+            return (
+                json.dumps(
+                    {
+                        "intent": "support",
+                        "reply_th": "เพิ่มดวงแฟนหรือคนในครอบครัวได้ฟรีสูงสุด 5 ดวงต่อบัญชี LINE ครับ เสียเครดิตเฉพาะตอนถามคำถามครับ",
+                    },
+                    ensure_ascii=False,
+                ),
+                200,
+                40,
+            )
+        return "คำตอบปกติ", 100, 30
+
+    assets_dir = tmp_path / "assets_rec"
+    app = create_app(
+        database_url=f"sqlite:///{tmp_path / 'rec.sqlite'}",
+        ai_service=GeminiService(custom_caller=fake_gemini),
+        slip_verifier=MockEasySlip(),
+        line_client=None,
+        assets_dir=assets_dir,
+        asset_storage=LocalAssetStorage(assets_dir, "http://testserver"),
+        public_base_url="http://testserver",
+        admin_api_key=ADMIN_KEY,
+        line_channel_secret=LINE_SECRET,
+        liff_id="123456-testliff",
+    )
+    client = TestClient(app)
+
+    def send_ev(ev: dict):
+        raw = json.dumps({"events": [ev]}).encode("utf-8")
+        return client.post(
+            "/webhook/line",
+            content=raw,
+            headers={"Content-Type": "application/json", "X-Line-Signature": _sign_line_body(raw)},
+        )
+
+    uid = "U_REC_USER_01"
+    # Bind profile first so fortune redirect shows service_confirm_flex
+    client.post(
+        "/api/liff/profiles",
+        headers={"X-Line-User-Id": uid},
+        json={
+            "label": "ดวงของฉัน",
+            "birth_date": "1995-05-15",
+            "birth_time_known": False,
+            "gender": "female",
+            "birth_province": "กรุงเทพมหานคร",
+            "pdpa_consent": True,
+        },
+    )
+    ai_calls.clear()
+
+    # Layer 1: Instant Zero-Token FAQ (0 AI calls!)
+    r_faq = send_ev({"type": "message", "source": {"userId": uid}, "message": {"type": "text", "text": "ไม่รู้เวลาเกิดดูดวงได้ไหมครับ"}})
+    assert r_faq.status_code == 200
+    assert "ไม่ทราบเวลาเกิดก็ดูดวงได้" in r_faq.json()["replies"][0][0]["text"]
+    assert len(ai_calls) == 0  # Zero AI tokens spent!
+
+    # Layer 2a: Natural-language support question -> Receptionist AI answers free!
+    r_sup = send_ev({"type": "message", "source": {"userId": uid}, "message": {"type": "text", "text": "ถ้าผูกดวงให้แฟนด้วยต้องเสียเงินเพิ่มไหม"}})
+    assert r_sup.status_code == 200
+    assert "สูงสุด 5 ดวง" in r_sup.json()["replies"][0][0]["text"]
+    assert len(ai_calls) == 1
+
+    # Layer 2b: Free-fortune attempt in idle chat -> Receptionist refuses free reading & attaches paid Flex Card!
+    r_for = send_ev({"type": "message", "source": {"userId": uid}, "message": {"type": "text", "text": "ปีนี้ความรักของฉันจะสมหวังไหม"}})
+    assert r_for.status_code == 200
+    msgs_for = r_for.json()["replies"][0]
+    assert len(msgs_for) == 2
+    assert msgs_for[0]["type"] == "text"
+    assert msgs_for[1]["type"] == "flex"
+    assert "เลือกโหมดถามคำถาม" in msgs_for[1]["altText"]
+
+    # Layer 3: Admin Human Handoff -> pauses bot 30 mins -> next casual message gets [] (silent)!
+    r_adm = send_ev({"type": "message", "source": {"userId": uid}, "message": {"type": "text", "text": "ขอติดต่อแอดมินครับ"}})
+    assert r_adm.status_code == 200
+    assert "พักการตอบอัตโนมัติ" in r_adm.json()["replies"][0][0]["text"]
+    resume_data = r_adm.json()["replies"][0][0]["quickReply"]["items"][0]["action"]["data"]
+    assert resume_data == "action=resume_bot"
+
+    # While paused, casual customer messages to human admin receive ZERO bot interruptions!
+    r_quiet = send_ev({"type": "message", "source": {"userId": uid}, "message": {"type": "text", "text": "ส่งรายละเอียดให้แอดมินเพิ่มเติมครับ"}})
+    assert r_quiet.status_code == 200
+    assert r_quiet.json()["replies"][0] == []
+
+    # Tapping "🤖 กลับมาใช้ AI ต่อ" resumes bot immediately!
+    r_res = send_ev({"type": "postback", "source": {"userId": uid}, "postback": {"data": "action=resume_bot"}})
+    assert r_res.status_code == 200
+    assert "เปิดใช้งานผู้ช่วยญาณดาว AI" in r_res.json()["replies"][0][0]["text"]
+
+    # FAQ works again right after resume
+    r_faq2 = send_ev({"type": "message", "source": {"userId": uid}, "message": {"type": "text", "text": "ราคาเท่าไรครับ"}})
+    assert "29 เครดิต" in r_faq2.json()["replies"][0][0]["text"]
+
+    app.state.db_engine.dispose()

@@ -54,6 +54,12 @@ from yandow.line_bot.flex_messages import (
     quick_reply_postback,
     text_message,
 )
+from yandow.line_bot.receptionist import (
+    ADMIN_PAUSE_MINUTES,
+    is_admin_handoff_request,
+    match_instant_faq,
+    run_receptionist_ai,
+)
 from yandow.payment import (
     SlipVerifier,
     create_topup_order,
@@ -94,6 +100,48 @@ def _expire_stale_state_if_needed(user, now: Optional[datetime.datetime] = None)
         _reset_state(user)
         return True
     return False
+
+
+def _is_bot_paused(user, now: Optional[datetime.datetime] = None) -> bool:
+    """Return True if automatic AI replies are paused for human admin chat."""
+    until = getattr(user, "bot_paused_until", None)
+    if until is None:
+        return False
+    cur = now or _utcnow()
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=datetime.timezone.utc)
+    if cur < until:
+        return True
+    user.bot_paused_until = None
+    return False
+
+
+def _activate_admin_handoff(user, custom_reply: Optional[str] = None) -> list[dict[str, Any]]:
+    """Pause automatic bot replies for ADMIN_PAUSE_MINUTES so human admin can chat cleanly."""
+    _reset_state(user)
+    user.bot_paused_until = _utcnow() + datetime.timedelta(minutes=ADMIN_PAUSE_MINUTES)
+    msg = custom_reply or (
+        "รับเรื่องติดต่อแอดมินเรียบร้อยแล้วครับ 🙏\n\n"
+        "ระหว่างนี้คุณสามารถพิมพ์รายละเอียดหรือแนบหลักฐานเพิ่มเติมไว้ในแชทได้เลยครับ "
+        f"ระบบจะพักการตอบอัตโนมัติชั่วคราว ({ADMIN_PAUSE_MINUTES} นาที) เพื่อให้แอดมินเข้ามาดูแลโดยตรงโดยไม่มีบอทแทรก\n\n"
+        "หากต้องการกลับมาใช้งานผู้ช่วย AI ต่อเมื่อไร สามารถกดปุ่มด้านล่างหรือเมนูได้เลยครับ"
+    )
+    return [
+        text_message(
+            msg,
+            quick_reply_items=[
+                quick_reply_postback("🤖 กลับมาใช้ AI ต่อ", "action=resume_bot", "กลับมาใช้งาน AI ต่อครับ"),
+            ],
+        )
+    ]
+
+
+def _support_quick_replies() -> list[dict[str, Any]]:
+    return [
+        quick_reply_postback("🔮 ถามดวง AI", "action=menu_ask", "ถามคำถามดวงชะตา"),
+        quick_reply_postback("💳 เติมเครดิต", "action=menu_topup", "เติมเครดิต"),
+        quick_reply_postback("👤 ติดต่อแอดมิน", "action=contact_admin", "ขอติดต่อแอดมินครับ"),
+    ]
 
 
 def _ensure_profile_or_prompt(session: Session, user_id: str, liff_url: str):
@@ -202,6 +250,23 @@ def _handle_postback(
 ) -> list[dict[str, Any]]:
     credit_status = get_effective_credit_status(session, user.id)
     bal = credit_status["credit_balance"]
+
+    if action == "contact_admin":
+        return _activate_admin_handoff(user)
+
+    if action == "resume_bot":
+        user.bot_paused_until = None
+        _reset_state(user)
+        return [
+            text_message(
+                "เปิดใช้งานผู้ช่วยญาณดาว AI กลับมาดูแลต่อเรียบร้อยแล้วครับ ✨ "
+                "เลือกบริการจากเมนูด้านล่างหรือพิมพ์สอบถามวิธีใช้งานได้เลยครับ"
+            )
+        ]
+
+    # Tapping any Rich Menu / Flex button resumes bot automatically if previously paused
+    if getattr(user, "bot_paused_until", None) is not None:
+        user.bot_paused_until = None
 
     if action == "menu_topup":
         _reset_state(user)
@@ -480,6 +545,13 @@ def _handle_text_message(
     liff_url: str,
     asset_storage: AssetStorage,
 ) -> list[dict[str, Any]]:
+    # 0. Human Admin Handoff Pause: silence bot on idle text messages while admin is chatting
+    if user.conversation_state == "idle" and _is_bot_paused(user):
+        if text in ("เปิดบอท", "กลับมาใช้ AI", "กลับมาใช้งาน AI ต่อครับ"):
+            user.bot_paused_until = None
+            return [text_message("เปิดใช้งานผู้ช่วยญาณดาว AI กลับมาดูแลต่อเรียบร้อยแล้วครับ ✨")]
+        return []
+
     # 1. Explicit cancel command
     if text in ("ยกเลิก", "cancel"):
         _reset_state(user)
@@ -535,7 +607,16 @@ def _handle_text_message(
             )
         ]
 
-    # 3. Idle keyword routing (supports Rich Menu text triggers seamlessly)
+    # 3. Layer 3: Human Admin Handoff trigger (pauses bot 30 mins cleanly)
+    if is_admin_handoff_request(text):
+        return _activate_admin_handoff(user)
+
+    # 4. Layer 1: Instant Zero-Token FAQ matcher (0 THB, instant reply)
+    faq_answer = match_instant_faq(text)
+    if faq_answer is not None:
+        return [text_message(faq_answer, quick_reply_items=_support_quick_replies())]
+
+    # 5. Idle keyword routing (supports Rich Menu text triggers seamlessly)
     keyword_map = {
         "ถามคำถาม": "menu_ask",
         "ดูดวง": "menu_ask",
@@ -573,11 +654,33 @@ def _handle_text_message(
         ]
         return [text_message("เลือกเจ้าของดวงที่ต้องการปรึกษาด้านล่างได้เลยครับ", quick_reply_items=items)]
 
-    # Default polite guide when user chats freely in idle state
+    # 6. Layer 2: Receptionist AI (`gemini-3.5-flash-lite`) for natural-language support
+    #    with strict NO-FREE-FORTUNE guardrail that converts fortune questions to paid mode!
     profile = get_active_profile(session, user.id)
+    bal = get_effective_credit_status(session, user.id)["credit_balance"]
+
+    rec_outcome = run_receptionist_ai(
+        ai_service=ai_service,
+        user_text=text,
+        has_profile=(profile is not None),
+        profile_label=(profile.label if profile is not None else None),
+    )
+    if rec_outcome is not None:
+        if rec_outcome.intent == "admin_handoff":
+            return _activate_admin_handoff(user, custom_reply=rec_outcome.reply_th)
+        if rec_outcome.intent == "support":
+            return [text_message(rec_outcome.reply_th, quick_reply_items=_support_quick_replies())]
+        if rec_outcome.intent == "fortune_question":
+            next_card = (
+                build_service_confirm_flex(profile.label, bal, "qa", liff_url)
+                if profile is not None
+                else build_welcome_flex(liff_url)
+            )
+            return [text_message(rec_outcome.reply_th), next_card]
+
+    # Fallback polite guide when Receptionist AI is unavailable
     if profile is None:
         return [build_welcome_flex(liff_url)]
-    bal = get_effective_credit_status(session, user.id)["credit_balance"]
     return [build_service_confirm_flex(profile.label, bal, "qa", liff_url)]
 
 
