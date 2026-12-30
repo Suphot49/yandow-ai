@@ -200,6 +200,20 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
     )
     assert bad_resp.status_code == 401
 
+    # 5b. Follow event returns opening greeting text + updated Welcome Flex Card (no "100%", clear birth-date prompt)
+    r_follow = post_line_events([
+        {"type": "follow", "source": {"userId": "U_NEW_FRIEND_99"}}
+    ])
+    assert r_follow.status_code == 200
+    follow_msgs = r_follow.json()["replies"][0]
+    assert len(follow_msgs) == 2
+    assert follow_msgs[0]["type"] == "text"
+    assert "ใส่ข้อมูลวันเกิดสำหรับผูกดวง" in follow_msgs[0]["text"]
+    assert follow_msgs[1]["type"] == "flex"
+    flex_json_str = json.dumps(follow_msgs[1], ensure_ascii=False)
+    assert "100%" not in flex_json_str
+    assert "ใส่วันเกิดเพื่อผูกดวงฟรี" in flex_json_str
+
     # 6. LINE Webhook: Start 49฿ Deep Q&A -> Send Blocked Lottery Question -> 0 credits deducted!
     r1 = post_line_events([
         {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=start_service&service=deep_49"}}

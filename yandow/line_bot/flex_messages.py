@@ -28,10 +28,20 @@ def quick_reply_postback(label: str, data: str, display_text: Optional[str] = No
     return {"type": "action", "action": action}
 
 
+def build_follow_greeting_text() -> dict[str, Any]:
+    """Warm opening greeting text sent immediately alongside the Welcome Flex Card on follow."""
+    return text_message(
+        "สวัสดีครับ ยินดีต้อนรับสู่ ญาณดาว (YANDOW AI) ✨\n"
+        "ที่ปรึกษาโหราศาสตร์ไทย 3 ศาสตร์ตลอด 24 ชม. ครับ\n\n"
+        "เริ่มต้นใช้งานง่ายๆ เพียงกดปุ่มด้านล่างเพื่อใส่ข้อมูลวันเกิดสำหรับผูกดวง "
+        "รับการ์ดสรุปพื้นดวงและคำวิเคราะห์ฟรี 1 ครั้งได้เลยครับ"
+    )
+
+
 def build_welcome_flex(liff_url: str) -> dict[str, Any]:
     return {
         "type": "flex",
-        "altText": "ยินดีต้อนรับสู่ ญาณดาว (YANDOW AI) — ผูกดวง 3 ศาสตร์ฟรี",
+        "altText": "ยินดีต้อนรับสู่ ญาณดาว (YANDOW AI) — ใส่วันเกิดเพื่อผูกดวง 3 ศาสตร์ฟรี",
         "contents": {
             "type": "bubble",
             "header": {
@@ -53,12 +63,19 @@ def build_welcome_flex(liff_url: str) -> dict[str, Any]:
                     {"type": "text", "text": "สวัสดีครับ ผู้ช่วยญาณดาวยินดีต้อนรับครับ", "weight": "bold", "size": "md", "color": "#0F172A", "wrap": True},
                     {
                         "type": "text",
-                        "text": "เราผสานการคำนวณโหราศาสตร์ไทย 3 ศาสตร์แท้ (เลข 7 ตัว 9 ฐาน + พรหมชาติ + จักราศีลาหิรี) ด้วยโค้ดแม่นยำ 100% เพื่อเป็นที่ปรึกษาชีวิตที่สุภาพและเข้าใจง่ายตลอด 24 ชม.",
+                        "text": "เราผสานการคำนวณโหราศาสตร์ไทย 3 ศาสตร์แท้ (เลข 7 ตัว 9 ฐาน + พรหมชาติ + จักราศีลาหิรี) ด้วยระบบคำนวณที่แม่นยำ เพื่อเป็นที่ปรึกษาชีวิตที่สุภาพและเข้าใจง่ายตลอด 24 ชม.",
                         "size": "sm",
                         "color": "#334155",
                         "wrap": True,
                     },
-                    {"type": "text", "text": "🎁 สิทธิ์พิเศษสำหรับสมาชิกใหม่: ผูกดวง 3 ศาสตร์พร้อมการ์ดสรุปพื้นดวงฟรี 1 ครั้งครับ", "size": "xs", "color": "#7C5E22", "weight": "bold", "wrap": True},
+                    {
+                        "type": "text",
+                        "text": "📝 เริ่มต้นง่ายๆ: กดปุ่มด้านล่างเพื่อใส่ข้อมูลวันเดือนปีเกิด (และเวลาเกิดถ้าทราบ) สำหรับผูกดวงของท่านครับ",
+                        "size": "xs",
+                        "color": "#0F172A",
+                        "wrap": True,
+                    },
+                    {"type": "text", "text": "🎁 สิทธิ์พิเศษสมาชิกใหม่: ผูกดวง 3 ศาสตร์พร้อมการ์ดสรุปพื้นดวงและคำวิเคราะห์ฟรี 1 ครั้งครับ", "size": "xs", "color": "#7C5E22", "weight": "bold", "wrap": True},
                 ],
             },
             "footer": {
@@ -71,7 +88,7 @@ def build_welcome_flex(liff_url: str) -> dict[str, Any]:
                         "type": "button",
                         "style": "primary",
                         "color": "#0F172A",
-                        "action": {"type": "uri", "label": "🔮 ผูกดวง 3 ศาสตร์ฟรีเลย", "uri": f"{liff_url}?tab=profiles"},
+                        "action": {"type": "uri", "label": "🔮 ใส่วันเกิดเพื่อผูกดวงฟรี", "uri": f"{liff_url}?tab=profiles"},
                     }
                 ],
             },

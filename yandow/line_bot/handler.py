@@ -44,6 +44,7 @@ from yandow.knowledge.guardrails import evaluate_user_input
 from yandow.line_bot.client import LineMessagingClient
 from yandow.line_bot.flex_messages import (
     build_deep_report_ready_flex,
+    build_follow_greeting_text,
     build_promptpay_qr_flex,
     build_question_confirm_flex,
     build_service_confirm_flex,
@@ -130,7 +131,7 @@ def handle_line_event(
     replies: list[dict[str, Any]] = []
 
     if event_type == "follow":
-        replies = [build_welcome_flex(liff_url)]
+        replies = [build_follow_greeting_text(), build_welcome_flex(liff_url)]
 
     elif event_type == "postback":
         data_str = (event.get("postback") or {}).get("data", "")
