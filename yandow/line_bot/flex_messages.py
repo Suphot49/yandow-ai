@@ -28,6 +28,11 @@ def quick_reply_postback(label: str, data: str, display_text: Optional[str] = No
     return {"type": "action", "action": action}
 
 
+def quick_reply_camera_roll(label: str = "🖼 เลือกส่งภาพสลิป") -> dict[str, Any]:
+    """Native LINE Quick Reply that opens the user's photo gallery directly to send a bank slip."""
+    return {"type": "action", "action": {"type": "cameraRoll", "label": label[:20]}}
+
+
 def build_follow_greeting_text() -> dict[str, Any]:
     """Warm opening greeting text sent immediately alongside the Welcome Flex Card on follow."""
     return text_message(
@@ -338,11 +343,38 @@ def build_promptpay_qr_flex(
                 "spacing": "xs",
                 "contents": [
                     {"type": "text", "text": f"บัญชีผู้รับ: {receiver_name_th} ({bank_code})", "size": "xs", "weight": "bold", "color": "#0F172A", "wrap": True},
-                    {"type": "text", "text": "หลังโอนเสร็จ กรุณาส่งภาพสลิปต้นฉบับเข้ามาในแชทนี้ได้เลยครับ ระบบจะตรวจและเติมเครดิตอัตโนมัติใน 2–3 วินาที ✅", "size": "xs", "color": "#475569", "wrap": True},
+                    {"type": "text", "text": "QR ใช้โอนได้ภายใน 24 ชม. • โอนเสร็จแล้วส่งภาพสลิปต้นฉบับในแชทนี้เพื่อรับเครดิตอัตโนมัติครับ ✅", "size": "xs", "color": "#475569", "wrap": True},
                 ],
             },
         },
     }
+
+
+def build_slip_reminder_text(
+    amount_thb: float,
+    credits_to_grant: int,
+    receiver_name_th: str,
+    bank_code: str,
+) -> dict[str, Any]:
+    """
+    Separate unmistakable reminder bubble sent right after the PromptPay QR card,
+    paired with a 1-tap `cameraRoll` Quick Reply to upload the bank slip immediately.
+    """
+    msg = (
+        "📌 ขั้นตอนสำคัญหลังโอนเงิน (อย่าลืมส่งสลิปนะครับ)\n\n"
+        f"1. สแกน QR ด้านบนเพื่อโอนยอด {amount_thb:,.2f} บาท\n"
+        f"   (บัญชี: {receiver_name_th} • {bank_code})\n"
+        "2. โอนเสร็จแล้ว กรุณาส่ง \"ภาพสลิปต้นฉบับ\" เข้ามาในแชทนี้\n\n"
+        f"✅ ระบบจะตรวจสลิปและเติม +{credits_to_grant} เครดิตให้อัตโนมัติภายใน 2–3 วินาทีครับ\n"
+        "⏰ QR นี้ใช้โอนได้ภายใน 24 ชม. แม้จะออกจากแชทไปแล้วก็ค่อยกลับมาส่งสลิปทีหลังได้เลยครับ\n"
+        "(หมายเหตุ: หากยังไม่ได้ส่งภาพสลิป ระบบจะยังไม่สามารถเติมเครดิตให้อัตโนมัติได้นะครับ)"
+    )
+    return text_message(
+        msg,
+        quick_reply_items=[
+            quick_reply_camera_roll("🖼 เลือกส่งภาพสลิป"),
+        ],
+    )
 
 
 def build_deep_report_ready_flex(

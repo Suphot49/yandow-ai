@@ -33,7 +33,7 @@ from yandow.payment.packages import get_package
 from yandow.payment.promptpay import generate_promptpay_payload
 from yandow.payment.slip_verifier import SlipVerifier, VerifiedSlipData
 
-ORDER_EXPIRY_MINUTES = 30
+ORDER_EXPIRY_MINUTES = 24 * 60
 MAX_SLIP_AGE_HOURS = 24
 
 
@@ -178,28 +178,31 @@ def process_slip_submission(
     """
     now_utc = _now_utc(now)
 
-    # Locate target pending order
+    # Locate candidate pending order(s)
     if order_id:
-        order = session.execute(
+        single = session.execute(
             select(TopupOrder).where(
                 TopupOrder.id == order_id,
                 TopupOrder.user_id == user_id,
                 TopupOrder.status == "pending",
             )
         ).scalar_one_or_none()
+        candidate_orders = [single] if single is not None else []
     else:
-        order = session.execute(
-            select(TopupOrder)
-            .where(
-                TopupOrder.user_id == user_id,
-                TopupOrder.status == "pending",
-                TopupOrder.expires_at >= now_utc,
-            )
-            .order_by(TopupOrder.created_at.desc())
-            .limit(1)
-        ).scalar_one_or_none()
+        candidate_orders = list(
+            session.execute(
+                select(TopupOrder)
+                .where(
+                    TopupOrder.user_id == user_id,
+                    TopupOrder.status == "pending",
+                    TopupOrder.expires_at >= now_utc,
+                )
+                .order_by(TopupOrder.created_at.desc())
+                .limit(10)
+            ).scalars()
+        )
 
-    if order is None:
+    if not candidate_orders:
         return SlipProcessOutcome(
             success=False,
             status="no_pending_order",
@@ -209,7 +212,7 @@ def process_slip_submission(
             ),
         )
 
-    # Layer 1: Official Bank Slip Check via EasySlip Adapter
+    # Layer 1: Official Bank Slip Check via EasySlip Adapter (called ONCE)
     verify_res = slip_verifier.verify(image_bytes=image_bytes, qr_payload=qr_payload)
     if not verify_res.ok or verify_res.data is None:
         return SlipProcessOutcome(
@@ -217,7 +220,7 @@ def process_slip_submission(
             status=verify_res.error_code or "unreadable_slip",
             message_th=verify_res.error_message_th
             or "ไม่สามารถตรวจสอบสลิปได้ กรุณาส่งภาพสลิปต้นฉบับใหม่อีกครั้งครับ",
-            order_id=order.id,
+            order_id=candidate_orders[0].id,
         )
 
     slip = verify_res.data
@@ -234,8 +237,28 @@ def process_slip_submission(
                 "สลิปนี้ถูกใช้เติมเครดิตในระบบไปแล้วครับ "
                 "หากพบความผิดปกติสามารถติดต่อแอดมินพร้อมแนบสลิปเพื่อให้ช่วยตรวจสอบได้ทันทีครับ"
             ),
-            order_id=order.id,
+            order_id=candidate_orders[0].id,
         )
+
+    # Smart Multi-Order Matcher (handles package switch & live Back-end receiving account switch cleanly!)
+    # Priority 1: Both receiver snapshot AND exact amount match
+    # Priority 2: Receiver snapshot matches (lets wrong-amount slips route to manual_review)
+    # Fallback: Latest pending order (triggers clear wrong_receiver message)
+    order = None
+    for cand in candidate_orders:
+        if (
+            _matches_receiver_snapshot(slip, cand.receiver_snapshot_json)
+            and abs(slip.amount_thb - cand.amount_thb) <= 0.01
+        ):
+            order = cand
+            break
+    if order is None:
+        for cand in candidate_orders:
+            if _matches_receiver_snapshot(slip, cand.receiver_snapshot_json):
+                order = cand
+                break
+    if order is None:
+        order = candidate_orders[0]
 
     # Layer 3: Receiver Verification against Order Snapshot (safe across Back-end account switch!)
     if not _matches_receiver_snapshot(slip, order.receiver_snapshot_json):

@@ -214,6 +214,19 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
     assert "100%" not in flex_json_str
     assert "ใส่วันเกิดเพื่อผูกดวงฟรี" in flex_json_str
 
+    # 5c. Select topup returns 2 bubbles: QR Flex Card + Slip Reminder Text with native cameraRoll Quick Reply
+    r_qr = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=select_topup&package=starter_49"}}
+    ])
+    assert r_qr.status_code == 200
+    qr_msgs = r_qr.json()["replies"][0]
+    assert len(qr_msgs) == 2
+    assert qr_msgs[0]["type"] == "flex"
+    assert qr_msgs[1]["type"] == "text"
+    assert "ภาพสลิปต้นฉบับ" in qr_msgs[1]["text"]
+    assert "24 ชม." in qr_msgs[1]["text"]
+    assert qr_msgs[1]["quickReply"]["items"][0]["action"]["type"] == "cameraRoll"
+
     # 6. LINE Webhook: Start 49฿ Deep Q&A -> Send Blocked Lottery Question -> 0 credits deducted!
     r1 = post_line_events([
         {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=start_service&service=deep_49"}}

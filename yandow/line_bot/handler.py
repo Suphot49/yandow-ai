@@ -48,6 +48,7 @@ from yandow.line_bot.flex_messages import (
     build_promptpay_qr_flex,
     build_question_confirm_flex,
     build_service_confirm_flex,
+    build_slip_reminder_text,
     build_topup_packages_flex,
     build_welcome_flex,
     quick_reply_postback,
@@ -232,7 +233,13 @@ def _handle_postback(
                 receiver_name_th=snap["account_name_th"],
                 bank_code=snap["bank_code"],
                 qr_image_url=qr_url,
-            )
+            ),
+            build_slip_reminder_text(
+                amount_thb=order.amount_thb,
+                credits_to_grant=order.credits_to_grant,
+                receiver_name_th=snap["account_name_th"],
+                bank_code=snap["bank_code"],
+            ),
         ]
 
     if action == "switch_profile":

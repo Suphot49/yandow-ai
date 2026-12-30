@@ -342,3 +342,82 @@ def test_deep_49_followup_entitlement(session_factory):
         # 2nd follow-up -> rejected
         with pytest.raises(DomainError):
             consume_followup_entitlement(s, u.id, c.id, now=now + datetime.timedelta(hours=3))
+
+
+def test_24h_qr_expiry_and_smart_multi_order_matcher_across_switch_and_package_change(session_factory):
+    """
+    Verifies:
+      1. Pending QR orders remain valid for 24 hours (paying 12 hours later succeeds automatically).
+      2. When a customer requests a 49 THB QR (Account A), admin switches to Account B,
+         customer changes mind and requests a 199 THB QR (Account B), then pays EITHER QR
+         via LINE chat (no explicit order_id), the smart matcher matches the exact right
+         order snapshot & amount automatically!
+    """
+    t0 = datetime.datetime(2026, 12, 30, 3, 0, tzinfo=datetime.timezone.utc)
+    with session_scope(session_factory) as s:
+        u = get_or_create_user(s, "U_LINE_SMART_005", "คุณอี")
+        acc_a = create_receiving_account(
+            s,
+            label="บัญชี A",
+            promptpay_id="0811111111",
+            bank_code="KBANK",
+            account_name_th="นาย เอ ญาณดาว",
+            activate=True,
+        )
+        acc_b = create_receiving_account(
+            s,
+            label="บัญชี B",
+            promptpay_id="0822222222",
+            bank_code="SCB",
+            account_name_th="บจก. บี ญาณดาว",
+            activate=False,
+        )
+
+        # 1. Customer opens 49 THB QR under Account A
+        order_49 = create_topup_order(s, u.id, "starter_49", now=t0)
+        assert order_49.receiver_snapshot_json["account_name_th"] == "นาย เอ ญาณดาว"
+
+        # 2. Admin switches active account to B; customer changes mind & opens 199 THB QR under Account B
+        set_active_receiving_account(s, acc_b.id)
+        order_199 = create_topup_order(s, u.id, "deep_199", now=t0 + datetime.timedelta(hours=1))
+        assert order_199.receiver_snapshot_json["account_name_th"] == "บจก. บี ญาณดาว"
+
+        # 3. 12 hours later, customer sends slip paying the OLD 49 THB QR (Account A) in LINE chat (order_id=None)
+        slip_old_49 = VerifiedSlipData(
+            trans_ref="REF_SMART_OLD_49",
+            amount_thb=49.0,
+            trans_date=t0 + datetime.timedelta(hours=12),
+            receiver_name_th="นาย เอ ญาณดาว",
+        )
+        res_49 = process_slip_submission(
+            s,
+            u.id,
+            FakeSlipVerifier(SlipVerificationResult(ok=True, data=slip_old_49)),
+            image_bytes=b"slip_49",
+            order_id=None,
+            now=t0 + datetime.timedelta(hours=12, minutes=1),
+        )
+        assert res_49.success is True
+        assert res_49.order_id == order_49.id
+        assert res_49.credits_granted == 49
+        assert res_49.new_balance == 49
+
+        # 4. Customer also pays the 199 THB QR (Account B) -> matches Order #2 and grants +215!
+        slip_new_199 = VerifiedSlipData(
+            trans_ref="REF_SMART_NEW_199",
+            amount_thb=199.0,
+            trans_date=t0 + datetime.timedelta(hours=12, minutes=5),
+            receiver_name_th="บจก. บี ญาณดาว",
+        )
+        res_199 = process_slip_submission(
+            s,
+            u.id,
+            FakeSlipVerifier(SlipVerificationResult(ok=True, data=slip_new_199)),
+            image_bytes=b"slip_199",
+            order_id=None,
+            now=t0 + datetime.timedelta(hours=12, minutes=6),
+        )
+        assert res_199.success is True
+        assert res_199.order_id == order_199.id
+        assert res_199.credits_granted == 215
+        assert res_199.new_balance == 264
