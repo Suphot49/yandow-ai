@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs
@@ -39,10 +40,12 @@ from yandow.db.repository import (
     switch_active_profile,
 )
 from yandow.engine import build_full_reading_context
+from yandow.knowledge.guardrails import evaluate_user_input
 from yandow.line_bot.client import LineMessagingClient
 from yandow.line_bot.flex_messages import (
     build_deep_report_ready_flex,
     build_promptpay_qr_flex,
+    build_question_confirm_flex,
     build_service_confirm_flex,
     build_topup_packages_flex,
     build_welcome_flex,
@@ -59,11 +62,36 @@ from yandow.payment import (
 from yandow.renderer import export_deep_report_pdf
 from yandow.storage import AssetStorage
 
+STATE_TIMEOUT_MINUTES = 15
+
+
+def _utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
+
 
 def _reset_state(user) -> None:
     user.conversation_state = "idle"
     user.pending_service_type = None
     user.pending_consultation_id = None
+    user.pending_question_text = None
+    user.pending_draft_id = None
+    user.state_updated_at = None
+
+
+def _expire_stale_state_if_needed(user, now: Optional[datetime.datetime] = None) -> bool:
+    """Auto-reset pending question/draft states after STATE_TIMEOUT_MINUTES of inactivity."""
+    if user.conversation_state == "idle":
+        return False
+    ts = user.state_updated_at
+    if ts is None:
+        return False
+    cur = now or _utcnow()
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=datetime.timezone.utc)
+    if (cur - ts) > datetime.timedelta(minutes=STATE_TIMEOUT_MINUTES):
+        _reset_state(user)
+        return True
+    return False
 
 
 def _ensure_profile_or_prompt(session: Session, user_id: str, liff_url: str):
@@ -98,6 +126,7 @@ def handle_line_event(
     base_url = public_base_url.rstrip("/")
     liff_url = f"https://liff.line.me/{liff_id.strip()}" if liff_id and liff_id.strip() else f"{base_url}/liff"
     user = get_or_create_user(session, line_user_id)
+    _expire_stale_state_if_needed(user)
     replies: list[dict[str, Any]] = []
 
     if event_type == "follow":
@@ -244,12 +273,15 @@ def _handle_postback(
         user.conversation_state = "awaiting_question"
         user.pending_service_type = svc
         user.pending_consultation_id = None
+        user.pending_question_text = None
+        user.pending_draft_id = None
+        user.state_updated_at = _utcnow()
 
         prompt_hint = {
-            "quick_29": f"เชิญพิมพ์คำถามสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (หัก 29 เครดิตเมื่อตอบสำเร็จ)",
-            "deep_49": f"เชิญพิมพ์คำถามเจาะลึก 3 ศาสตร์สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (หัก 49 เครดิต + ถามต่อยอดฟรี 1 ครั้ง)",
-            "dream_29": f"เชิญเล่าเรื่องราวความฝันสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (หัก 29 เครดิต • วิเคราะห์เชื่อมพื้นดวง ไม่ใบ้หวย)",
-            "good_day_29": f"เชิญพิมพ์กิจกรรมที่ต้องการเช็กวันดีในช่วง 14 วันข้างหน้า สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (เช่น คุยงาน เริ่มโปรเจกต์ • หัก 29 เครดิต)",
+            "quick_29": f"เชิญพิมพ์คำถามสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ระบบจะให้กดยืนยันก่อนหัก 29 เครดิต)",
+            "deep_49": f"เชิญพิมพ์คำถามเจาะลึก 3 ศาสตร์สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ระบบจะให้กดยืนยันก่อนหัก 49 เครดิต + ถามต่อฟรี 1 ครั้ง)",
+            "dream_29": f"เชิญเล่าเรื่องราวความฝันสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ระบบจะให้กดยืนยันก่อนหัก 29 เครดิต • ไม่ใบ้หวย)",
+            "good_day_29": f"เชิญพิมพ์กิจกรรมที่ต้องการเช็กวันดีในช่วง 14 วันข้างหน้า สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ระบบจะให้กดยืนยันก่อนหัก 29 เครดิต)",
         }.get(svc, f"เชิญพิมพ์คำถามสำหรับดวงของ 📌 {profile.label} ได้เลยครับ")
 
         return [
@@ -266,14 +298,58 @@ def _handle_postback(
         user.conversation_state = "awaiting_followup"
         user.pending_service_type = "deep_49_followup"
         user.pending_consultation_id = cid
+        user.pending_question_text = None
+        user.pending_draft_id = None
+        user.state_updated_at = _utcnow()
         return [
             text_message(
-                f"เชิญพิมพ์คำถามต่อยอดในประเด็นเดิมสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ฟรี — ใช้สิทธิ์ต่อยอดของโหมด 49฿)",
+                f"เชิญพิมพ์คำถามต่อยอดในประเด็นเดิมสำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ฟรี — ระบบจะให้กดยืนยันก่อนใช้สิทธิ์ต่อยอดของโหมด 49฿)",
                 quick_reply_items=[
                     quick_reply_postback("ยกเลิก", "action=cancel", "ยกเลิก")
                 ],
             )
         ]
+
+    if action == "edit_draft":
+        draft_id = params.get("draft_id", "")
+        if (
+            user.conversation_state not in ("confirming_question", "confirming_followup")
+            or not user.pending_draft_id
+            or user.pending_draft_id != draft_id
+        ):
+            return [text_message("คำสั่งเดิมหมดอายุหรือถูกยกเลิกไปแล้วครับ สามารถเลือกบริการจากเมนูด้านล่างได้เลยครับ")]
+
+        is_fu = user.conversation_state == "confirming_followup"
+        user.conversation_state = "awaiting_followup" if is_fu else "awaiting_question"
+        user.pending_question_text = None
+        user.pending_draft_id = None
+        user.state_updated_at = _utcnow()
+        return [
+            text_message(
+                f"เชิญพิมพ์คำถามใหม่สำหรับดวงของ 📌 {profile.label} ได้เลยครับ (ยังไม่ได้หักเครดิตครับ)",
+                quick_reply_items=[
+                    quick_reply_postback("ยกเลิก", "action=cancel", "ยกเลิก")
+                ],
+            )
+        ]
+
+    if action == "confirm_draft":
+        draft_id = params.get("draft_id", "")
+        if (
+            user.conversation_state not in ("confirming_question", "confirming_followup")
+            or not user.pending_draft_id
+            or user.pending_draft_id != draft_id
+            or not user.pending_question_text
+        ):
+            return [text_message("รายการนี้ดำเนินการหรือยกเลิกไปแล้วครับ (ระบบไม่ได้หักเครดิตซ้ำครับ)")]
+
+        return _execute_confirmed_question(
+            session=session,
+            user=user,
+            profile=profile,
+            ai_service=ai_service,
+            liff_url=liff_url,
+        )
 
     if action == "confirm_report_199":
         _reset_state(user)
@@ -289,9 +365,102 @@ def _handle_postback(
 
     if action == "cancel":
         _reset_state(user)
-        return [text_message("ยกเลิกคำสั่งเรียบร้อยแล้วครับ หากต้องการปรึกษาเมื่อไรเลือกจากเมนูด้านล่างได้เลยครับ")]
+        return [text_message("ยกเลิกคำสั่งเรียบร้อยแล้วครับ (ไม่ได้หักเครดิต) หากต้องการปรึกษาเมื่อไรเลือกจากเมนูด้านล่างได้เลยครับ")]
 
     return [text_message("สามารถเลือกบริการที่ต้องการจากเมนูด้านล่างได้เลยครับ")]
+
+
+def _execute_confirmed_question(
+    session: Session,
+    user,
+    profile,
+    ai_service: GeminiService,
+    liff_url: str,
+) -> list[dict[str, Any]]:
+    """Run AI reading and deduct credit/follow-up ONLY after explicit user confirmation."""
+    svc = user.pending_service_type or "quick_29"
+    is_followup = user.conversation_state == "confirming_followup"
+    pending_cid = user.pending_consultation_id
+    question_text = (user.pending_question_text or "").strip()
+
+    # Clear draft nonce immediately to guarantee idempotency against double-taps
+    _reset_state(user)
+
+    if not question_text:
+        return [text_message("ไม่พบข้อความคำถามครับ กรุณาเลือกบริการใหม่อีกครั้ง (ระบบไม่ได้หักเครดิตครับ)")]
+
+    full_ctx = build_full_reading_context(
+        profile.natal_chart_json,
+        include_good_days=(svc == "good_day_29"),
+    )
+    recent_msgs = get_recent_profile_messages(session, profile.id, limit=6)
+
+    ai_res = ai_service.generate_reading(
+        full_context=full_ctx,
+        service_type=svc,
+        user_question=question_text,
+        client_context_summary=profile.context_summary,
+        recent_messages=recent_msgs,
+    )
+
+    if ai_res.guardrail_blocked or not ai_res.should_deduct_credit:
+        return [text_message(ai_res.text)]
+
+    try:
+        if is_followup:
+            if not pending_cid:
+                raise DomainError("ไม่พบสิทธิ์ถามต่อยอดครับ")
+            consultation = consume_followup_entitlement(session, user.id, pending_cid)
+        else:
+            cost = get_service_cost(svc)
+            deduct_credits(
+                session,
+                user.id,
+                cost,
+                reason=svc,
+                note=f"บริการ {svc} สำหรับดวง {profile.label}",
+            )
+            consultation = create_consultation(
+                session, user.id, profile.id, svc, credits_charged=cost
+            )
+    except InsufficientCreditsError as exc:
+        bal = get_effective_credit_status(session, user.id)["credit_balance"]
+        return [
+            text_message(str(exc)),
+            build_topup_packages_flex(bal, "เติมง่ายผ่าน PromptPay QR", liff_url),
+        ]
+    except DomainError as exc:
+        return [text_message(str(exc))]
+
+    log_chat_turn(
+        session=session,
+        user_id=user.id,
+        profile_id=profile.id,
+        consultation_id=consultation.id,
+        user_text=question_text,
+        assistant_text=ai_res.text,
+        model_used=ai_res.model_used,
+        tokens_in=ai_res.tokens_in,
+        tokens_out=ai_res.tokens_out,
+    )
+    profile.context_summary = update_profile_memory(
+        ai_service=ai_service,
+        profile_label=profile.label,
+        existing_summary=profile.context_summary,
+        latest_user_question=question_text,
+        latest_assistant_answer=ai_res.text,
+    )
+
+    qr_items = None
+    if svc == "deep_49" and consultation.followups_remaining > 0:
+        qr_items = [
+            quick_reply_postback(
+                "💬 ถามต่อยอดฟรี (1 ครั้ง)",
+                f"action=start_followup&consultation_id={consultation.id}",
+                "ขอใช้สิทธิ์ถามต่อยอดฟรีครับ",
+            )
+        ]
+    return [text_message(ai_res.text, quick_reply_items=qr_items)]
 
 
 def _handle_text_message(
@@ -306,91 +475,57 @@ def _handle_text_message(
     # 1. Explicit cancel command
     if text in ("ยกเลิก", "cancel"):
         _reset_state(user)
-        return [text_message("ยกเลิกเรียบร้อยแล้วครับ")]
+        return [text_message("ยกเลิกเรียบร้อยแล้วครับ (ไม่ได้หักเครดิต)")]
 
-    # 2. If user is currently awaiting a question or follow-up
-    if user.conversation_state in ("awaiting_question", "awaiting_followup"):
+    # 2. If user is awaiting or retyping a question/follow-up -> Guardrail first, then Confirm-Before-Charge card!
+    if user.conversation_state in (
+        "awaiting_question",
+        "awaiting_followup",
+        "confirming_question",
+        "confirming_followup",
+    ):
         profile, onboarding = _ensure_profile_or_prompt(session, user.id, liff_url)
         if onboarding is not None:
             _reset_state(user)
             return onboarding
 
         svc = user.pending_service_type or "quick_29"
-        is_followup = user.conversation_state == "awaiting_followup"
-        pending_cid = user.pending_consultation_id
+        is_followup = user.conversation_state in ("awaiting_followup", "confirming_followup")
 
-        full_ctx = build_full_reading_context(
-            profile.natal_chart_json,
-            include_good_days=(svc == "good_day_29"),
-        )
-        recent_msgs = get_recent_profile_messages(session, profile.id, limit=6)
-
-        # Call AI pipeline (Guardrails run BEFORE any credit deduction!)
-        ai_res = ai_service.generate_reading(
-            full_context=full_ctx,
-            service_type=svc,
-            user_question=text,
-            client_context_summary=profile.context_summary,
-            recent_messages=recent_msgs,
-        )
-
-        if ai_res.guardrail_blocked or not ai_res.should_deduct_credit:
+        # Run safety/ethics guardrails BEFORE showing confirmation card (0 credits deducted!)
+        guard = evaluate_user_input(text, service_type=svc)
+        if not guard.allowed:
             _reset_state(user)
-            return [text_message(ai_res.text)]
+            return [text_message(guard.polite_response or "ไม่สามารถดำเนินการคำถามนี้ได้ครับ (ระบบไม่ได้หักเครดิตครับ)")]
 
-        # Deduct credits or consume follow-up entitlement atomically
-        try:
-            if is_followup:
-                if not pending_cid:
-                    raise DomainError("ไม่พบสิทธิ์ถามต่อยอดครับ")
-                consultation = consume_followup_entitlement(session, user.id, pending_cid)
-            else:
-                cost = get_service_cost(svc)
-                deduct_credits(
-                    session,
-                    user.id,
-                    cost,
-                    reason=svc,
-                    note=f"บริการ {svc} สำหรับดวง {profile.label}",
-                )
-                consultation = create_consultation(
-                    session, user.id, profile.id, svc, credits_charged=cost
-                )
-        except (InsufficientCreditsError, DomainError) as exc:
+        bal = get_effective_credit_status(session, user.id)["credit_balance"]
+        cost = 0 if is_followup else get_service_cost(svc)
+        if not is_followup and bal < cost:
             _reset_state(user)
-            return [text_message(str(exc))]
-
-        # Log full turn (Layer A) + Update Rolling Summary (Layer B)
-        log_chat_turn(
-            session=session,
-            user_id=user.id,
-            profile_id=profile.id,
-            consultation_id=consultation.id,
-            user_text=text,
-            assistant_text=ai_res.text,
-            model_used=ai_res.model_used,
-            tokens_in=ai_res.tokens_in,
-            tokens_out=ai_res.tokens_out,
-        )
-        profile.context_summary = update_profile_memory(
-            ai_service=ai_service,
-            profile_label=profile.label,
-            existing_summary=profile.context_summary,
-            latest_user_question=text,
-            latest_assistant_answer=ai_res.text,
-        )
-        _reset_state(user)
-
-        qr_items = None
-        if svc == "deep_49" and consultation.followups_remaining > 0:
-            qr_items = [
-                quick_reply_postback(
-                    "💬 ถามต่อยอดฟรี (1 ครั้ง)",
-                    f"action=start_followup&consultation_id={consultation.id}",
-                    "ขอใช้สิทธิ์ถามต่อยอดฟรีครับ",
-                )
+            return [
+                text_message(
+                    f"เครดิตคงเหลือ ({bal} เครดิต) ไม่เพียงพอสำหรับบริการนี้ ({cost} เครดิต) ครับ กรุณาเติมเครดิตก่อนนะครับ"
+                ),
+                build_topup_packages_flex(bal, "เติมง่ายผ่าน PromptPay QR", liff_url),
             ]
-        return [text_message(ai_res.text, quick_reply_items=qr_items)]
+
+        draft_id = uuid.uuid4().hex[:12]
+        user.conversation_state = "confirming_followup" if is_followup else "confirming_question"
+        user.pending_question_text = text
+        user.pending_draft_id = draft_id
+        user.state_updated_at = _utcnow()
+
+        return [
+            build_question_confirm_flex(
+                profile_label=profile.label,
+                service_type=svc,
+                question_text=text,
+                draft_id=draft_id,
+                credit_balance=bal,
+                cost=cost,
+                is_followup=is_followup,
+            )
+        ]
 
     # 3. Idle keyword routing (supports Rich Menu text triggers seamlessly)
     keyword_map = {

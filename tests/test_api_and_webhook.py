@@ -213,12 +213,39 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
     assert "ไม่สามารถใบ้หวย" in r_blocked.json()["replies"][0][0]["text"]
     assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 215
 
-    # 7. LINE Webhook: Start 49฿ Deep Q&A -> Valid Question -> Deducts 49 (bal=166) + Grants Follow-up Quick Reply!
+    # 7. LINE Webhook: Start 49฿ Deep Q&A -> Type Question -> Confirm-Before-Charge Flex Card (0 deducted yet!)
     post_line_events([
         {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": "action=start_service&service=deep_49"}}
     ])
-    r_deep = post_line_events([
+    r_draft = post_line_events([
+        {"type": "message", "source": {"userId": "U_E2E_USER_01"}, "message": {"type": "text", "text": "ทักทายครับ แอดมินอยู่ไหม"}}
+    ])
+    draft_flex = r_draft.json()["replies"][0][0]
+    assert draft_flex["type"] == "flex"
+    assert "ยืนยันคำถามก่อนทำนาย" in draft_flex["altText"]
+    # Balance MUST remain untouched (215) before clicking Confirm!
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 215
+
+    # 7b. User clicks "✏️ พิมพ์คำถามใหม่" -> types real question -> gets new Confirm Flex Card
+    edit_data = draft_flex["contents"]["footer"]["contents"][1]["action"]["data"]
+    assert edit_data.startswith("action=edit_draft&draft_id=")
+    r_edit = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": edit_data}}
+    ])
+    assert "พิมพ์คำถามใหม่" in r_edit.json()["replies"][0][0]["text"]
+
+    r_draft2 = post_line_events([
         {"type": "message", "source": {"userId": "U_E2E_USER_01"}, "message": {"type": "text", "text": "ปีหน้าเรื่องการงานจะเป็นอย่างไรบ้างครับ"}}
+    ])
+    draft_flex2 = r_draft2.json()["replies"][0][0]
+    assert draft_flex2["type"] == "flex"
+    confirm_data = draft_flex2["contents"]["footer"]["contents"][0]["action"]["data"]
+    assert confirm_data.startswith("action=confirm_draft&draft_id=")
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 215
+
+    # 7c. User clicks "✨ ยืนยันทำนาย (49 เครดิต)" -> Deducts 49 (bal=166) + Grants Follow-up Quick Reply!
+    r_deep = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": confirm_data}}
     ])
     reply_msg = r_deep.json()["replies"][0][0]
     assert reply_msg["text"].startswith("📌 ผลการวิเคราะห์สำหรับ: ดวงของฉัน")
@@ -226,12 +253,24 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
     assert followup_data.startswith("action=start_followup&consultation_id=")
     assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 166
 
-    # 8. Consume 1x Free Follow-up -> Balance stays 166!
+    # 7d. Double-Tap Guard: clicking the exact same Confirm button again MUST NOT deduct again!
+    r_double = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": confirm_data}}
+    ])
+    assert "ไม่ได้หักเครดิตซ้ำ" in r_double.json()["replies"][0][0]["text"]
+    assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 166
+
+    # 8. Consume 1x Free Follow-up (also Confirm-Before-Charge) -> Balance stays 166!
     post_line_events([
         {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": followup_data}}
     ])
-    r_fu = post_line_events([
+    r_fu_draft = post_line_events([
         {"type": "message", "source": {"userId": "U_E2E_USER_01"}, "message": {"type": "text", "text": "แล้วควรเริ่มสมัครงานเดือนไหนดีครับ"}}
+    ])
+    fu_confirm_data = r_fu_draft.json()["replies"][0][0]["contents"]["footer"]["contents"][0]["action"]["data"]
+    assert fu_confirm_data.startswith("action=confirm_draft&draft_id=")
+    r_fu = post_line_events([
+        {"type": "postback", "source": {"userId": "U_E2E_USER_01"}, "postback": {"data": fu_confirm_data}}
     ])
     assert "ผลการวิเคราะห์สำหรับ: ดวงของฉัน" in r_fu.json()["replies"][0][0]["text"]
     assert client.get("/api/liff/me", headers=liff_hdr).json()["credits"]["credit_balance"] == 166
@@ -298,3 +337,28 @@ def test_asset_storage_factory_and_supabase_url_format(tmp_path):
         sb_st.get_url("reports/abc.pdf")
         == "https://qqgvjssowtayqapxnufp.supabase.co/storage/v1/object/public/yandow-assets/reports/abc.pdf"
     )
+
+
+def test_draft_state_auto_timeout_and_cancel():
+    from types import SimpleNamespace
+    from yandow.line_bot.handler import _expire_stale_state_if_needed
+
+    now = datetime.datetime(2026, 12, 30, 12, 0, tzinfo=datetime.timezone.utc)
+    user = SimpleNamespace(
+        conversation_state="awaiting_question",
+        pending_service_type="deep_49",
+        pending_consultation_id=None,
+        pending_question_text=None,
+        pending_draft_id="abc123",
+        state_updated_at=now - datetime.timedelta(minutes=5),
+    )
+    # 5 minutes old -> still active
+    assert _expire_stale_state_if_needed(user, now=now) is False
+    assert user.conversation_state == "awaiting_question"
+
+    # 20 minutes old -> auto-expired cleanly back to idle
+    user.state_updated_at = now - datetime.timedelta(minutes=20)
+    assert _expire_stale_state_if_needed(user, now=now) is True
+    assert user.conversation_state == "idle"
+    assert user.pending_service_type is None
+    assert user.pending_draft_id is None

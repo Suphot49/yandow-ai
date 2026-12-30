@@ -371,3 +371,119 @@ def build_deep_report_ready_flex(
             },
         },
     }
+
+
+def build_question_confirm_flex(
+    profile_label: str,
+    service_type: str,
+    question_text: str,
+    draft_id: str,
+    credit_balance: int,
+    cost: int,
+    is_followup: bool = False,
+) -> dict[str, Any]:
+    """
+    Confirm-Before-Charge Flex Card shown after the user types a question,
+    preventing accidental credit deduction if they forgot a paid mode was active.
+    """
+    service_titles = {
+        "quick_29": "ถามกระชับ (29 เครดิต)",
+        "deep_49": "เจาะลึก 3 ศาสตร์ (49 เครดิต)",
+        "dream_29": "ทำนายฝันเชื่อมพื้นดวง (29 เครดิต)",
+        "good_day_29": "เช็กวันดี 14 วัน (29 เครดิต)",
+        "deep_49_followup": "ถามต่อยอดฟรี (สิทธิ์ 49฿)",
+    }
+    svc_label = service_titles.get(service_type, "วิเคราะห์ดวงชะตา")
+    preview = question_text.strip()
+    if len(preview) > 220:
+        preview = preview[:217] + "..."
+
+    if is_followup:
+        confirm_btn_label = "✨ ยืนยันใช้สิทธิ์ถามต่อฟรี"
+        confirm_display = "ยืนยันใช้สิทธิ์ถามต่อยอดฟรี"
+        balance_line = f"ใช้สิทธิ์ถามต่อยอดฟรี 1 ครั้ง (เครดิตคงเหลือ {credit_balance} เครดิต)"
+    else:
+        confirm_btn_label = f"✨ ยืนยันทำนาย ({cost} เครดิต)"
+        confirm_display = f"ยืนยันทำนาย ({cost} เครดิต)"
+        after_bal = max(0, credit_balance - cost)
+        balance_line = f"เครดิตคงเหลือ: {credit_balance} → หลังทำนายเหลือ {after_bal} เครดิต"
+
+    return {
+        "type": "flex",
+        "altText": f"ยืนยันคำถามก่อนทำนาย — {svc_label} ({profile_label})",
+        "contents": {
+            "type": "bubble",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#0F172A",
+                "paddingAll": "16px",
+                "contents": [
+                    {"type": "text", "text": "ยืนยันคำถามก่อนทำนาย", "color": "#F5E1A4", "weight": "bold", "size": "md"},
+                    {"type": "text", "text": f"📌 เจ้าของดวง: {profile_label}", "color": "#FFFFFF", "size": "sm", "weight": "bold", "margin": "xs"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "sm",
+                "contents": [
+                    {"type": "text", "text": f"บริการ: {svc_label}", "size": "xs", "color": "#7C5E22", "weight": "bold", "wrap": True},
+                    {
+                        "type": "box",
+                        "layout": "vertical",
+                        "backgroundColor": "#FFFFFF",
+                        "borderColor": "#E5D9BF",
+                        "borderWidth": "1px",
+                        "cornerRadius": "10px",
+                        "paddingAll": "12px",
+                        "contents": [
+                            {"type": "text", "text": f"“{preview}”", "size": "sm", "color": "#0F172A", "wrap": True},
+                        ],
+                    },
+                    {"type": "text", "text": balance_line, "size": "xs", "color": "#334155", "weight": "bold", "wrap": True},
+                ],
+            },
+            "footer": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": "#FAF7F0",
+                "spacing": "sm",
+                "contents": [
+                    {
+                        "type": "button",
+                        "style": "primary",
+                        "color": "#B58D3D",
+                        "action": {
+                            "type": "postback",
+                            "label": confirm_btn_label,
+                            "data": f"action=confirm_draft&draft_id={draft_id}",
+                            "displayText": confirm_display,
+                        },
+                    },
+                    {
+                        "type": "button",
+                        "style": "primary",
+                        "color": "#1E293B",
+                        "action": {
+                            "type": "postback",
+                            "label": "✏️ พิมพ์คำถามใหม่",
+                            "data": f"action=edit_draft&draft_id={draft_id}",
+                            "displayText": "ขอพิมพ์คำถามใหม่",
+                        },
+                    },
+                    {
+                        "type": "button",
+                        "style": "secondary",
+                        "action": {
+                            "type": "postback",
+                            "label": "✖️ ยกเลิก (ไม่หักเครดิต)",
+                            "data": "action=cancel",
+                            "displayText": "ยกเลิก",
+                        },
+                    },
+                ],
+            },
+        },
+    }

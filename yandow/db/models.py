@@ -56,6 +56,11 @@ class User(Base):
     conversation_state: Mapped[str] = mapped_column(String(40), default="idle", nullable=False)
     pending_service_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     pending_consultation_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    pending_question_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    pending_draft_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    state_updated_at: Mapped[Optional[datetime.datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(
