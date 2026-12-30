@@ -15,8 +15,11 @@ from yandow.api.deps import AppContainer, get_container, require_line_user_id
 from yandow.db import ChatMessage, CreditLedger, Report, session_scope
 from yandow.db.repository import (
     DomainError,
+    FREE_BIRTH_EDITS_PER_PROFILE,
+    InsufficientCreditsError,
     MAX_PROFILES_PER_USER,
     NoActiveReceivingAccountError,
+    PAID_BIRTH_EDIT_COST,
     ProfileLimitExceededError,
     can_claim_free_hook,
     create_profile,
@@ -29,6 +32,7 @@ from yandow.db.repository import (
     mark_free_hook_used,
     record_pdpa_consent,
     switch_active_profile,
+    update_profile,
 )
 from yandow.engine import (
     BirthProfileInput,
@@ -55,6 +59,15 @@ class CreateProfileRequest(BaseModel):
     birth_province: str = "กรุงเทพมหานคร"
     pdpa_consent: bool = True
     display_name: Optional[str] = None
+
+
+class UpdateProfileRequest(BaseModel):
+    label: str = Field(..., min_length=1, max_length=80)
+    birth_date: datetime.date
+    birth_time: Optional[str] = None  # "HH:MM"
+    birth_time_known: bool = True
+    gender: Optional[str] = None
+    birth_province: str = "กรุงเทพมหานคร"
 
 
 class CreateTopupOrderRequest(BaseModel):
@@ -136,6 +149,9 @@ def get_me(
                         if p.natal_chart_json["thai_zodiac"]["lagna_available"]
                         else None
                     ),
+                    "birth_edit_count": int(p.birth_edit_count or 0),
+                    "free_edits_remaining": max(0, FREE_BIRTH_EDITS_PER_PROFILE - int(p.birth_edit_count or 0)),
+                    "paid_edit_cost": PAID_BIRTH_EDIT_COST,
                     "has_free_card": bool(p.is_primary and user.free_hook_used),
                     "free_card_url": (
                         container.asset_storage.get_url(f"cards/{p.id}.png")
@@ -273,6 +289,74 @@ def api_create_profile(
             "claimed_free_hook": claimed_free_hook,
             "free_card_url": free_card_url,
             "free_summary_text": free_summary_text,
+            "lunar_display_th": profile.natal_chart_json["astrological_date_resolution"]["lunar_display_th"],
+            "seven_code": profile.natal_chart_json["seven_numbers"]["code_display"],
+        }
+
+
+@router.put("/profiles/{profile_id}")
+def api_update_profile(
+    profile_id: str,
+    body: UpdateProfileRequest,
+    line_user_id: str = Depends(require_line_user_id),
+    container: AppContainer = Depends(get_container),
+):
+    b_time: Optional[datetime.time] = None
+    if body.birth_time_known and body.birth_time:
+        try:
+            hh, mm = [int(x) for x in body.birth_time.strip().split(":")[:2]]
+            b_time = datetime.time(hh, mm)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="รูปแบบเวลาเกิดไม่ถูกต้อง (ใช้ HH:MM)")
+
+    with session_scope(container.session_factory) as s:
+        user = get_or_create_user(s, line_user_id)
+        try:
+            profile, birth_changed, credits_charged = update_profile(
+                s,
+                user.id,
+                profile_id,
+                BirthProfileInput(
+                    label=body.label,
+                    birth_date=body.birth_date,
+                    birth_time=b_time,
+                    birth_time_known=bool(body.birth_time_known and b_time is not None),
+                    gender=body.gender,
+                    birth_province=body.birth_province,
+                ),
+            )
+        except InsufficientCreditsError as exc:
+            raise HTTPException(status_code=402, detail=str(exc))
+        except DomainError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        # Re-render the primary profile's Free Hook Card PNG automatically on birth-data edit (0 AI tokens)
+        free_card_url = None
+        if profile.is_primary and user.free_hook_used:
+            if birth_changed:
+                full_ctx = build_full_reading_context(profile.natal_chart_json)
+                card_rel = f"cards/{profile.id}.png"
+                with tempfile.TemporaryDirectory(prefix="yandow_card_edit_") as tmpdir:
+                    tmp_png = Path(tmpdir) / "card.png"
+                    export_free_hook_card_png(full_ctx, tmp_png)
+                    free_card_url = container.asset_storage.save_file(
+                        card_rel, tmp_png, "image/png"
+                    )
+            else:
+                free_card_url = container.asset_storage.get_url(f"cards/{profile.id}.png")
+
+        credit_status = get_effective_credit_status(s, user.id)
+        return {
+            "profile_id": profile.id,
+            "label": profile.label,
+            "birth_changed": birth_changed,
+            "credits_charged": credits_charged,
+            "credit_balance": credit_status["credit_balance"],
+            "birth_edit_count": int(profile.birth_edit_count or 0),
+            "free_edits_remaining": max(0, FREE_BIRTH_EDITS_PER_PROFILE - int(profile.birth_edit_count or 0)),
+            "free_card_url": free_card_url,
             "lunar_display_th": profile.natal_chart_json["astrological_date_resolution"]["lunar_display_th"],
             "seven_code": profile.natal_chart_json["seven_numbers"]["code_display"],
         }

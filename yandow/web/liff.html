@@ -171,6 +171,52 @@
       <button type="button" class="btn btn-primary" onclick="switchTab('topup')" style="margin-top:12px;">💳 เติมเครดิตเพื่อถามเจาะลึกต่อ</button>
     </div>
 
+    <div id="editProfileCard" class="card" style="display:none; border:2px solid var(--navy); background:#FFFDF7;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div class="card-title" style="margin-bottom:0;">✏️ แก้ไขข้อมูลดวงชะตา</div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeEditProfile()">ปิด</button>
+      </div>
+      <div id="editQuotaBanner" style="font-size:12.5px; padding:8px 10px; border-radius:8px; background:#FEF3C7; color:#78350F; margin-bottom:10px;"></div>
+      <form id="editProfileForm">
+        <input id="eProfileId" type="hidden" />
+        <label>ชื่อเรียกโปรไฟล์ (แก้เฉพาะชื่อ ฟรีตลอด)</label>
+        <input id="eLabel" required />
+
+        <div class="row2">
+          <div>
+            <label>วัน/เดือน/ปีเกิด (ค.ศ.)</label>
+            <input id="eDate" type="date" required />
+            <div id="eDateThaiHint" style="font-size:11.5px; color:#9A721E; font-weight:700; margin-top:4px;"></div>
+          </div>
+          <div>
+            <label>เพศ (สำหรับวงล้อพรหมชาติ)</label>
+            <select id="eGender">
+              <option value="female">หญิง</option>
+              <option value="male">ชาย</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label>เวลาเกิด (24 ชม.)</label>
+            <input id="eTime" type="time" />
+          </div>
+          <div>
+            <label>จังหวัดเกิด</label>
+            <select id="eProvince"></select>
+          </div>
+        </div>
+
+        <label class="check-row">
+          <input id="eUnknownTime" type="checkbox" />
+          <span>ไม่ทราบเวลาเกิดแน่ชัด</span>
+        </label>
+
+        <button id="eSubmitBtn" type="submit" class="btn btn-primary">💾 บันทึกการแก้ไข</button>
+      </form>
+    </div>
+
     <div class="card">
       <div class="card-title">📌 โปรไฟล์ดวงชะตาของคุณ (สูงสุด 5 ดวง)</div>
       <div id="profilesList" style="font-size:13px; color:#64748B;">กำลังโหลดข้อมูล...</div>
@@ -186,6 +232,7 @@
           <div>
             <label>วัน/เดือน/ปีเกิด (ค.ศ.)</label>
             <input id="pDate" type="date" required />
+            <div id="pDateThaiHint" style="font-size:11.5px; color:#9A721E; font-weight:700; margin-top:4px;"></div>
           </div>
           <div>
             <label>เพศ (สำหรับวงล้อพรหมชาติ)</label>
@@ -327,6 +374,35 @@
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
+  const THAI_MONTHS = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+  ];
+  let editingProfileOrig = null;
+
+  function formatThaiBEDate(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+    const [y, m, d] = isoDate.split('-').map(Number);
+    if (!y || !m || !d || m < 1 || m > 12) return '';
+    return `📅 ตรงกับ: ${d} ${THAI_MONTHS[m - 1]} พ.ศ. ${y + 543}`;
+  }
+
+  document.getElementById('pDate').addEventListener('input', (e) => {
+    document.getElementById('pDateThaiHint').textContent = formatThaiBEDate(e.target.value);
+  });
+  document.getElementById('eDate').addEventListener('input', (e) => {
+    document.getElementById('eDateThaiHint').textContent = formatThaiBEDate(e.target.value);
+    updateEditSubmitLabel();
+  });
+  ['eLabel', 'eTime', 'eGender', 'eProvince'].forEach(id => {
+    document.getElementById(id).addEventListener('input', updateEditSubmitLabel);
+    document.getElementById(id).addEventListener('change', updateEditSubmitLabel);
+  });
+  document.getElementById('eUnknownTime').addEventListener('change', (e) => {
+    document.getElementById('eTime').disabled = e.target.checked;
+    updateEditSubmitLabel();
+  });
+
   document.getElementById('pUnknownTime').addEventListener('change', (e) => {
     document.getElementById('pTime').disabled = e.target.checked;
   });
@@ -350,7 +426,9 @@
       } catch (e) { console.warn('LIFF fallback dev mode', e); }
     }
     const sel = document.getElementById('pProvince');
-    sel.innerHTML = cfg.provinces.map(p => `<option value="${p}" ${p==='กรุงเทพมหานคร'?'selected':''}>${p}</option>`).join('');
+    const provHtml = cfg.provinces.map(p => `<option value="${p}" ${p==='กรุงเทพมหานคร'?'selected':''}>${p}</option>`).join('');
+    sel.innerHTML = provHtml;
+    document.getElementById('eProvince').innerHTML = provHtml;
 
     const pkgGrid = document.getElementById('packagesGrid');
     pkgGrid.innerHTML = cfg.packages.map(pkg => `
@@ -380,19 +458,31 @@
 
     listEl.innerHTML = meData.profiles.map(p => {
       const isAct = p.id === meData.active_profile_id;
+      const freeRem = typeof p.free_edits_remaining === 'number' ? p.free_edits_remaining : 2;
+      const paidCost = p.paid_edit_cost || 29;
+      const editNote = freeRem > 0
+        ? `แก้ข้อมูลดวงฟรีเหลือ ${freeRem}/2 ครั้ง`
+        : `แก้ข้อมูลดวงครั้งถัดไป ${paidCost} เครดิต`;
       return `
         <div class="profile-item ${isAct ? 'is-active' : ''}">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
             <div>
               <strong>${p.label}</strong>
               ${isAct ? '<span class="badge">กำลังใช้งาน</span>' : ''}
               ${p.is_primary ? '<span class="badge" style="background:#B58D3D; color:#0F172A;">หลัก</span>' : ''}
             </div>
-            ${!isAct ? `<button class="btn btn-outline btn-sm" onclick="activateProfile('${p.id}')">สลับใช้ดวงนี้</button>` : ''}
+            <div style="display:flex; gap:6px; align-items:center;">
+              ${!isAct ? `<button class="btn btn-outline btn-sm" onclick="activateProfile('${p.id}')">สลับใช้</button>` : ''}
+              <button class="btn btn-outline btn-sm" onclick="openEditProfile('${p.id}')">✏️ แก้ไข</button>
+              <button class="btn btn-danger btn-sm" onclick="quickDeleteProfile('${p.id}')">🗑 ลบ</button>
+            </div>
           </div>
           <div style="font-size:12.5px; color:#475569; margin-top:5px;">
             ${p.lunar_display_th} • รหัส 7 ตัว: <strong>${p.seven_code}</strong>
             ${p.lagna_sign ? ` • ลัคนา${p.lagna_sign}` : ' • ไม่ระบุเวลาเกิด'}
+          </div>
+          <div style="font-size:11.5px; color:#64748B; margin-top:3px;">
+            ${formatThaiBEDate(p.birth_date)} • ${editNote}
           </div>
           <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:6px;">
             ${p.free_card_url ? `<a href="${p.free_card_url}" target="_blank" style="font-size:12.5px; color:#9A721E; font-weight:700;">🖼 ดูการ์ดพื้นดวงฟรี</a>` : ''}
@@ -429,6 +519,131 @@
     if (prof) showFreeHookCard(prof.free_card_url, prof.free_summary_text);
   }
 
+  function isEditBirthDataChanged() {
+    if (!editingProfileOrig) return false;
+    const unk = document.getElementById('eUnknownTime').checked;
+    const newTime = unk ? null : (document.getElementById('eTime').value || null);
+    const oldTime = editingProfileOrig.birth_time_known ? (editingProfileOrig.birth_time || null) : null;
+    return (
+      document.getElementById('eDate').value !== editingProfileOrig.birth_date ||
+      newTime !== oldTime ||
+      Boolean(!unk && newTime) !== Boolean(editingProfileOrig.birth_time_known) ||
+      (document.getElementById('eGender').value || '') !== (editingProfileOrig.gender || 'female') ||
+      document.getElementById('eProvince').value !== editingProfileOrig.birth_province
+    );
+  }
+
+  function updateEditSubmitLabel() {
+    if (!editingProfileOrig) return;
+    const btn = document.getElementById('eSubmitBtn');
+    const freeRem = typeof editingProfileOrig.free_edits_remaining === 'number' ? editingProfileOrig.free_edits_remaining : 2;
+    const paidCost = editingProfileOrig.paid_edit_cost || 29;
+    if (!isEditBirthDataChanged()) {
+      btn.textContent = '💾 บันทึกชื่อโปรไฟล์ (ฟรี)';
+      btn.className = 'btn btn-primary';
+    } else if (freeRem > 0) {
+      btn.textContent = `💾 บันทึกการแก้ไขดวง (ฟรี • เหลือสิทธิ์ฟรี ${freeRem} ครั้ง)`;
+      btn.className = 'btn btn-primary';
+    } else {
+      btn.textContent = `💾 ยืนยันแก้ไขข้อมูลดวง (${paidCost} เครดิต)`;
+      btn.className = 'btn btn-gold';
+    }
+  }
+
+  function openEditProfile(profileId) {
+    if (!meData || !meData.profiles) return;
+    const p = meData.profiles.find(x => x.id === profileId);
+    if (!p) return;
+    editingProfileOrig = p;
+    document.getElementById('eProfileId').value = p.id;
+    document.getElementById('eLabel').value = p.label;
+    document.getElementById('eDate').value = p.birth_date;
+    document.getElementById('eDateThaiHint').textContent = formatThaiBEDate(p.birth_date);
+    document.getElementById('eGender').value = p.gender || 'female';
+    document.getElementById('eProvince').value = p.birth_province || 'กรุงเทพมหานคร';
+    const unknown = !p.birth_time_known;
+    document.getElementById('eUnknownTime').checked = unknown;
+    document.getElementById('eTime').disabled = unknown;
+    document.getElementById('eTime').value = p.birth_time || '09:00';
+
+    const freeRem = typeof p.free_edits_remaining === 'number' ? p.free_edits_remaining : 2;
+    const paidCost = p.paid_edit_cost || 29;
+    const banner = document.getElementById('editQuotaBanner');
+    if (freeRem > 0) {
+      banner.textContent = `สิทธิ์แก้ไขข้อมูลวัน/เวลาเกิดฟรีของดวงนี้เหลือ ${freeRem}/2 ครั้ง (แก้เฉพาะชื่อโปรไฟล์ฟรีตลอดครับ)`;
+      banner.style.background = '#FEF3C7';
+      banner.style.color = '#78350F';
+    } else {
+      banner.textContent = `ดวงนี้ใช้สิทธิ์แก้ข้อมูลเกิดฟรีครบ 2 ครั้งแล้ว — การเปลี่ยนวัน/เวลา/เพศ/จังหวัดเกิดจะมีค่าบริการ ${paidCost} เครดิต (แก้เฉพาะชื่อฟรียังใช้ได้ตลอดครับ)`;
+      banner.style.background = '#FEE2E2';
+      banner.style.color = '#991B1B';
+    }
+    updateEditSubmitLabel();
+    document.getElementById('editProfileCard').style.display = 'block';
+    document.getElementById('editProfileCard').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function closeEditProfile() {
+    editingProfileOrig = null;
+    document.getElementById('editProfileCard').style.display = 'none';
+  }
+
+  document.getElementById('editProfileForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!editingProfileOrig) return;
+    const birthChanged = isEditBirthDataChanged();
+    const freeRem = typeof editingProfileOrig.free_edits_remaining === 'number' ? editingProfileOrig.free_edits_remaining : 2;
+    const paidCost = editingProfileOrig.paid_edit_cost || 29;
+    if (birthChanged && freeRem <= 0) {
+      if (!confirm(`ยืนยันการแก้ไขข้อมูลดวงชะตา '${editingProfileOrig.label}' และหัก ${paidCost} เครดิตหรือไม่?`)) {
+        return;
+      }
+    }
+    try {
+      const pid = document.getElementById('eProfileId').value;
+      const unknownTime = document.getElementById('eUnknownTime').checked;
+      const body = {
+        label: document.getElementById('eLabel').value,
+        birth_date: document.getElementById('eDate').value,
+        birth_time: unknownTime ? null : document.getElementById('eTime').value,
+        birth_time_known: !unknownTime,
+        gender: document.getElementById('eGender').value,
+        birth_province: document.getElementById('eProvince').value,
+      };
+      showToast('กำลังบันทึกการแก้ไขดวง...');
+      const res = await apiFetch(`/api/liff/profiles/${pid}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      closeEditProfile();
+      await loadMe();
+      const chargedNote = res.credits_charged > 0 ? ` (หัก ${res.credits_charged} เครดิต)` : ' (ฟรี)';
+      showToast(`อัปเดตดวง '${res.label}' เรียบร้อยแล้ว${chargedNote}`);
+      if (res.birth_changed && res.free_card_url) {
+        const updatedProf = meData.profiles.find(x => x.id === pid);
+        showFreeHookCard(res.free_card_url, updatedProf ? updatedProf.free_summary_text : null);
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  async function quickDeleteProfile(id) {
+    if (!meData || !meData.profiles) return;
+    const p = meData.profiles.find(x => x.id === id);
+    const label = p ? p.label : 'ดวงนี้';
+    if (!confirm(`ยืนยันลบโปรไฟล์ดวง "${label}" และประวัติแชทของดวงนี้อย่างถาวรตามสิทธิ์ PDPA?`)) return;
+    try {
+      await apiFetch(`/api/liff/profiles/${id}`, { method: 'DELETE' });
+      if (editingProfileOrig && editingProfileOrig.id === id) closeEditProfile();
+      showToast(`ลบโปรไฟล์ '${label}' เรียบร้อยแล้วครับ`);
+      await loadMe();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function activateProfile(id) {
     await apiFetch(`/api/liff/profiles/${id}/activate`, { method: 'POST' });
     showToast('สลับเจ้าของดวงเรียบร้อยแล้วครับ');
@@ -460,6 +675,7 @@
         showFreeHookCard(res.free_card_url, res.free_summary_text);
       }
       e.target.reset();
+      document.getElementById('pDateThaiHint').textContent = '';
       await loadMe();
     } catch (err) {
       showToast(err.message);

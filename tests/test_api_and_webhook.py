@@ -389,3 +389,135 @@ def test_draft_state_auto_timeout_and_cancel():
     assert user.conversation_state == "idle"
     assert user.pending_service_type is None
     assert user.pending_draft_id is None
+
+
+def test_profile_edit_2_free_then_29_credits_and_free_label_rename(e2e_env):
+    client, slip_mock = e2e_env
+    admin_hdr = {"X-Admin-Key": ADMIN_KEY}
+    liff_hdr = {"X-Line-User-Id": "U_EDIT_USER_01"}
+
+    # Setup receiving account for later topup
+    client.post(
+        "/api/admin/receiving-accounts",
+        headers=admin_hdr,
+        json={
+            "label": "บัญชีหลัก",
+            "promptpay_id": "0812345678",
+            "bank_code": "KBANK",
+            "account_name_th": "บจก. ญาณดาว เอไอ",
+            "activate": True,
+        },
+    )
+
+    # Create primary profile (0 credits initially)
+    r_create = client.post(
+        "/api/liff/profiles",
+        headers=liff_hdr,
+        json={
+            "label": "ดวงของฉัน",
+            "birth_date": "2004-05-15",
+            "birth_time": "14:03",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "พระนครศรีอยุธยา",
+            "pdpa_consent": True,
+        },
+    )
+    assert r_create.status_code == 200
+    pid = r_create.json()["profile_id"]
+    orig_seven_code = r_create.json()["seven_code"]
+
+    # 1. Label-only rename -> ALWAYS free & does NOT consume birth_edit_count
+    r_rename = client.put(
+        f"/api/liff/profiles/{pid}",
+        headers=liff_hdr,
+        json={
+            "label": "พจน์",
+            "birth_date": "2004-05-15",
+            "birth_time": "14:03",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "พระนครศรีอยุธยา",
+        },
+    )
+    assert r_rename.status_code == 200
+    assert r_rename.json()["birth_changed"] is False
+    assert r_rename.json()["credits_charged"] == 0
+    assert r_rename.json()["birth_edit_count"] == 0
+    assert r_rename.json()["free_edits_remaining"] == 2
+
+    # 2. Birth edit #1 -> FREE (recalculates 3-system chart & updates primary card)
+    r_ed1 = client.put(
+        f"/api/liff/profiles/{pid}",
+        headers=liff_hdr,
+        json={
+            "label": "พจน์",
+            "birth_date": "2004-05-16",
+            "birth_time": "14:03",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "พระนครศรีอยุธยา",
+        },
+    )
+    assert r_ed1.status_code == 200
+    assert r_ed1.json()["birth_changed"] is True
+    assert r_ed1.json()["credits_charged"] == 0
+    assert r_ed1.json()["birth_edit_count"] == 1
+    assert r_ed1.json()["free_edits_remaining"] == 1
+    assert r_ed1.json()["seven_code"] != orig_seven_code
+
+    # 3. Birth edit #2 -> FREE (exhausts free quota)
+    r_ed2 = client.put(
+        f"/api/liff/profiles/{pid}",
+        headers=liff_hdr,
+        json={
+            "label": "พจน์",
+            "birth_date": "2004-05-17",
+            "birth_time": "09:30",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "กรุงเทพมหานคร",
+        },
+    )
+    assert r_ed2.status_code == 200
+    assert r_ed2.json()["credits_charged"] == 0
+    assert r_ed2.json()["birth_edit_count"] == 2
+    assert r_ed2.json()["free_edits_remaining"] == 0
+
+    # 4. Birth edit #3 with 0 credits -> HTTP 402 Insufficient Credits!
+    r_ed3_fail = client.put(
+        f"/api/liff/profiles/{pid}",
+        headers=liff_hdr,
+        json={
+            "label": "พจน์",
+            "birth_date": "2004-05-18",
+            "birth_time": "09:30",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "กรุงเทพมหานคร",
+        },
+    )
+    assert r_ed3_fail.status_code == 402
+
+    # 5. Top-up 49 credits, then Birth edit #3 succeeds and deducts exactly 29 credits (bal=20)!
+    ord_id = client.post("/api/liff/topup/orders", headers=liff_hdr, json={"package_code": "starter_49"}).json()["order_id"]
+    slip_mock.next_amount = 49.0
+    client.post(f"/api/liff/topup/orders/{ord_id}/slip", headers=liff_hdr, files={"file": ("s.jpg", b"jpg", "image/jpeg")})
+
+    r_ed3_ok = client.put(
+        f"/api/liff/profiles/{pid}",
+        headers=liff_hdr,
+        json={
+            "label": "พจน์",
+            "birth_date": "2004-05-18",
+            "birth_time": "09:30",
+            "birth_time_known": True,
+            "gender": "male",
+            "birth_province": "กรุงเทพมหานคร",
+        },
+    )
+    assert r_ed3_ok.status_code == 200
+    assert r_ed3_ok.json()["credits_charged"] == 29
+    assert r_ed3_ok.json()["credit_balance"] == 20
+    assert r_ed3_ok.json()["birth_edit_count"] == 3
+    assert r_ed3_ok.json()["free_edits_remaining"] == 0

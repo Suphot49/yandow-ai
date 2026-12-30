@@ -98,6 +98,7 @@ class Profile(Base):
 
     # Cached 3-system Natal Chart JSON
     natal_chart_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    birth_edit_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     # Layer B: Rolling Client Context Summary (~150-250 words)
     context_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -50,6 +50,7 @@ SERVICE_CREDIT_COSTS: dict[str, int] = {
     "quick_29": 29,
     "dream_29": 29,
     "good_day_29": 29,
+    "profile_edit_29": 29,
     "deep_49": 49,
     "deep_49_followup": 0,
     "report_199": 199,

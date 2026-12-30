@@ -29,6 +29,8 @@ from yandow.db.models import (
 from yandow.engine import BirthProfileInput, build_natal_chart
 
 MAX_PROFILES_PER_USER = 5
+FREE_BIRTH_EDITS_PER_PROFILE = 2
+PAID_BIRTH_EDIT_COST = 29
 CREDIT_ROLLING_DAYS = 365
 FOLLOWUP_VALID_HOURS = 24
 
@@ -152,6 +154,93 @@ def create_profile(
         user.active_profile_id = profile.id
 
     return profile
+
+
+def update_profile(
+    session: Session,
+    user_id: str,
+    profile_id: str,
+    birth_input: BirthProfileInput,
+    now: Optional[datetime.datetime] = None,
+) -> tuple[Profile, bool, int]:
+    """
+    Update an existing profile's label and/or birth data.
+      - Label-only change: ALWAYS free (0 credits, does not consume edit quota).
+      - Birth-data change (date, time, time_known, gender, province):
+        * First 2 edits per profile: FREE (0 credits).
+        * 3rd edit onward: deducts PAID_BIRTH_EDIT_COST (29 credits) atomically.
+    Returns `(profile, birth_changed, credits_charged)`.
+    """
+    _lock_user(session, user_id)
+    profile = session.execute(
+        select(Profile).where(Profile.id == profile_id, Profile.user_id == user_id)
+    ).scalar_one_or_none()
+    if profile is None:
+        raise DomainError("ไม่พบโปรไฟล์ดวงที่ต้องการแก้ไขครับ")
+
+    new_label = birth_input.label.strip()
+    new_time = birth_input.birth_time if birth_input.birth_time_known else None
+    new_time_known = bool(birth_input.birth_time_known and new_time is not None)
+    new_gender = (birth_input.gender or "").strip().lower() or None
+    old_gender = (profile.gender or "").strip().lower() or None
+    new_province = birth_input.birth_province.strip()
+
+    birth_changed = (
+        profile.birth_date != birth_input.birth_date
+        or profile.birth_time != new_time
+        or bool(profile.birth_time_known) != new_time_known
+        or old_gender != new_gender
+        or profile.birth_province != new_province
+    )
+
+    if not birth_changed:
+        profile.label = new_label
+        chart_copy = dict(profile.natal_chart_json or {})
+        if "birth_input" in chart_copy and isinstance(chart_copy["birth_input"], dict):
+            bi_copy = dict(chart_copy["birth_input"])
+            bi_copy["label"] = new_label
+            chart_copy["birth_input"] = bi_copy
+            profile.natal_chart_json = chart_copy
+        session.flush()
+        return profile, False, 0
+
+    # Validate & compute new 3-system natal chart BEFORE charging credits!
+    natal_chart = build_natal_chart(
+        BirthProfileInput(
+            label=new_label,
+            birth_date=birth_input.birth_date,
+            birth_time=new_time,
+            birth_time_known=new_time_known,
+            gender=new_gender,
+            birth_province=new_province,
+        )
+    )
+    loc = natal_chart["thai_zodiac"]["birth_location"]
+
+    credits_charged = 0
+    if int(profile.birth_edit_count or 0) >= FREE_BIRTH_EDITS_PER_PROFILE:
+        deduct_credits(
+            session,
+            user_id,
+            PAID_BIRTH_EDIT_COST,
+            reason="profile_edit_29",
+            note=f"แก้ไขข้อมูลดวงชะตา {new_label} (ครั้งที่ {int(profile.birth_edit_count or 0) + 1})",
+            now=now,
+        )
+        credits_charged = PAID_BIRTH_EDIT_COST
+
+    profile.label = new_label
+    profile.gender = natal_chart["birth_input"]["gender"]
+    profile.birth_date = birth_input.birth_date
+    profile.birth_time = new_time
+    profile.birth_time_known = new_time_known
+    profile.birth_province = loc["province_th"]
+    profile.lat = loc["lat"]
+    profile.lng = loc["lng"]
+    profile.natal_chart_json = natal_chart
+    profile.birth_edit_count = int(profile.birth_edit_count or 0) + 1
+    session.flush()
+    return profile, True, credits_charged
 
 
 def switch_active_profile(session: Session, user_id: str, profile_id: str) -> Profile:
