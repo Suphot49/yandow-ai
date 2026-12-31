@@ -54,9 +54,9 @@ def build_welcome_flex(liff_url: str) -> dict[str, Any]:
                 "type": "box",
                 "layout": "vertical",
                 "backgroundColor": "#0F172A",
-                "paddingAll": "20px",
+                "paddingAll": "18px",
                 "contents": [
-                    {"type": "text", "text": "✦ ญาณดาว (YANDOW AI)", "color": "#F5E1A4", "weight": "bold", "size": "xl"},
+                    {"type": "text", "text": "✦ ญาณดาว (YANDOW AI)", "color": "#F5E1A4", "weight": "bold", "size": "lg", "wrap": True},
                     {"type": "text", "text": "ศาสตร์แห่งดวงดาว เข้าใจชะตาชีวิต", "color": "#CBD5E1", "size": "xs", "margin": "sm"},
                 ],
             },
@@ -76,7 +76,7 @@ def build_welcome_flex(liff_url: str) -> dict[str, Any]:
                     },
                     {
                         "type": "text",
-                        "text": "📝 เริ่มต้นง่ายๆ: กดปุ่มด้านล่างเพื่อใส่ข้อมูลวันเดือนปีเกิด (และเวลาเกิดถ้าทราบ) สำหรับผูกดวงของท่านครับ",
+                        "text": "📝 เริ่มต้นง่ายๆ: กดปุ่มสีเขียวด้านล่างเพื่อใส่ข้อมูลวันเดือนปีเกิด (และเวลาเกิดถ้าทราบ) สำหรับผูกดวงของท่านครับ",
                         "size": "xs",
                         "color": "#0F172A",
                         "wrap": True,
@@ -91,11 +91,20 @@ def build_welcome_flex(liff_url: str) -> dict[str, Any]:
                 "spacing": "sm",
                 "contents": [
                     {
+                        "type": "text",
+                        "text": "👇 แตะปุ่มสีเขียวด้านล่างเพื่อเริ่มต้นครับ 👇",
+                        "size": "xs",
+                        "color": "#059669",
+                        "weight": "bold",
+                        "align": "center",
+                        "wrap": True,
+                    },
+                    {
                         "type": "button",
                         "style": "primary",
-                        "color": "#0F172A",
-                        "action": {"type": "uri", "label": "🔮 ใส่วันเกิดเพื่อผูกดวงฟรี", "uri": f"{liff_url}?tab=profiles"},
-                    }
+                        "color": "#06C755",
+                        "action": {"type": "uri", "label": "👉 กดตรงนี้ ใส่วันเกิดฟรี", "uri": f"{liff_url}?tab=profiles"},
+                    },
                 ],
             },
         },

@@ -212,7 +212,8 @@ def test_full_e2e_admin_liff_and_line_webhook_flow(e2e_env):
     assert follow_msgs[1]["type"] == "flex"
     flex_json_str = json.dumps(follow_msgs[1], ensure_ascii=False)
     assert "100%" not in flex_json_str
-    assert "ใส่วันเกิดเพื่อผูกดวงฟรี" in flex_json_str
+    assert "กดตรงนี้ ใส่วันเกิดฟรี" in flex_json_str
+    assert "#06C755" in flex_json_str
 
     # 5c. Select topup returns 2 bubbles: QR Flex Card + Slip Reminder Text with native cameraRoll Quick Reply
     r_qr = post_line_events([
